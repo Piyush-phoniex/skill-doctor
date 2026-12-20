@@ -14,6 +14,7 @@ import { Reveal } from "@/components/Reveal";
 import { ScrollStory } from "@/components/ScrollStory";
 import { SkillCard } from "@/components/SkillCard";
 import { SkillDoctorLogo } from "@/components/SkillDoctorLogo";
+import { SupportScreen } from "@/components/SupportScreen";
 import { TestScreen } from "@/components/TestScreen";
 import { ParticleAgent, type ParticleAgentState } from "@/components/ui/particle-agent";
 import { api, type User } from "@/lib/api";
@@ -49,7 +50,9 @@ function formatList(items: string[]) {
 
 function App() {
   const [selected, setSelected] = useState<SkillId[]>(loadSelection);
-  const [view, setView] = useState<"home" | "levels" | "test" | "certificate">("home");
+  const [view, setView] = useState<"home" | "levels" | "test" | "certificate" | "support">(
+    "home",
+  );
   const [activeSkill, setActiveSkill] = useState<SkillId | null>(null);
   const [activeLevel, setActiveLevel] = useState(1);
   const [figureState, setFigureState] = useState<ParticleAgentState>("idle");
@@ -148,6 +151,10 @@ function App() {
       }),
     );
   };
+
+  if (view === "support") {
+    return <SupportScreen user={user} onHome={() => setView("home")} />;
+  }
 
   if (view === "levels" && activeSkill) {
     return (
@@ -410,9 +417,18 @@ function App() {
         onAuth={setUser}
       />
 
-      <footer className="wrap flex flex-col gap-2 border-t border-white/10 py-6 text-[13px] leading-5 text-white/55 sm:flex-row sm:items-center sm:justify-between">
+      <footer className="wrap flex flex-col gap-3 border-t border-white/10 py-6 text-[13px] leading-5 text-white/55 sm:flex-row sm:items-center sm:justify-between">
         <p>Skill Doctor · Your personal skill verification partner</p>
-        <p>Assess · Learn · Grow</p>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <button
+            type="button"
+            onClick={() => setView("support")}
+            className="rounded underline-offset-4 transition-colors hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+          >
+            Contact support
+          </button>
+          <p>Assess · Learn · Grow</p>
+        </div>
       </footer>
     </div>
   );
