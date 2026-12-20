@@ -1,0 +1,94 @@
+# Skill Doctor
+
+Prove what you know. Pick a skill, solve one real problem per level, and get a
+practice certificate for your resume.
+
+- **Skills:** Python, JavaScript, HTML & CSS, DSA (in JavaScript) and SQL.
+- **Problems:** 5 levels for each skill, 25 built-in hands-on problems. No multiple choice.
+- **Checkers:** run in the browser. JavaScript and DSA in a Web Worker, Python with
+  Pyodide, SQL with sql.js, HTML & CSS in a sandboxed frame.
+- **Levels:** 1 Novice, 2 Learner, 3 Intermediate, 4 Proficient, 5 Expert.
+  Timers: 10, 15, 25, 35 and 50 minutes. Pass a level to open the next one.
+- **Certificate:** best clean pass for each skill. Version 1 shows
+  "Practice certificate (unverified)". QR and verify link say "Coming soon".
+- **Crazy Doctor:** an AI study helper. It gives hints in English and Hindi, speaks
+  answers aloud and can write a new question for a level. It needs a Gemini API key.
+
+## Run on your computer
+
+You need Node.js 22.5 or newer (Node 24 is best) or Bun.
+
+```bash
+npm install
+cp .env.example .env        # then put your GEMINI_API_KEY in .env
+npm run server              # API on http://127.0.0.1:8787
+npm run dev                 # app on http://127.0.0.1:5173
+```
+
+The app sends `/api` calls to port 8787 through the Vite proxy.
+
+- `.env` holds `GEMINI_API_KEY`. Get a key from Google AI Studio.
+  Keep `.env` private. It is in `.gitignore`.
+- Without a key the site still works. Only Crazy Doctor and new AI questions are off.
+- Accounts, attempts and certificate data are saved in `server/data/skilldoctor.db`.
+- Guests keep skill choices and progress in this browser only.
+
+## Build and run the whole site from one server
+
+```bash
+npm run build               # writes dist/
+npm run server              # serves dist/ and /api/ on port 8787
+```
+
+Open http://127.0.0.1:8787. Any path that is not a file and not `/api/*` gets
+`index.html`, so page links work.
+
+Useful settings (environment variables):
+
+| Name | Default | What it does |
+| --- | --- | --- |
+| `PORT` | `8787` | Port to listen on. |
+| `HOST` | `127.0.0.1` (`0.0.0.0` when `NODE_ENV=production`) | Address to listen on. |
+| `NODE_ENV` | - | Set `production` on a server. Adds `Secure` to the login cookie and listens on all addresses. |
+| `INSECURE_COOKIE` | - | Set `1` to keep the cookie without `Secure` on a plain HTTP server. |
+| `GEMINI_API_KEY` | - | Key for Crazy Doctor, voice and new questions. |
+
+## Deploy
+
+The site needs the Node server, because accounts, results, the certificate and
+Crazy Doctor use `/api`. Static hosts alone (GitHub Pages) cannot run it.
+
+### Render (one service for page and API)
+
+1. Push this folder to a GitHub repository (`.env`, `dist` and `server/data` stay out of git).
+2. In Render: **New → Blueprint** and pick the repository. Render reads `render.yaml`.
+3. When Render asks for `GEMINI_API_KEY`, paste your key. Do not put the key in `render.yaml`.
+4. Deploy. The health check is `/api/health`. Open the service URL.
+
+Notes for Render:
+
+- The free plan has a short-lived disk. Accounts and results can reset when the
+  service restarts or redeploys. Add a paid disk and point the database to it
+  (or move to a hosted database) if data must last.
+- The server needs Node 22.5 or newer for `node:sqlite`. `render.yaml` sets Node 24.
+- Python runs in the browser (Pyodide from a CDN). The first Python run needs internet.
+
+## Checks
+
+```bash
+npm run build               # typecheck and build
+npm run lint                # oxlint
+```
+
+## Folder map
+
+- `src/App.tsx` - home page, hero, skills, story, view switching.
+- `src/components/TestScreen.tsx` - test screen, editor, timer, results, solution page.
+- `src/components/LevelPicker.tsx`, `progress.ts` - levels, unlocking, progress.
+- `src/components/CertificateScreen.tsx`, `CertificateCard.tsx` - certificate.
+- `src/components/CrazyDoctor.tsx` - AI helper chat and voice.
+- `src/lib/problems.ts` - all 25 problems, tests and reference solutions.
+- `src/lib/runChecks.ts` - starts the right checker for a problem.
+- `src/lib/*.worker.ts`, `htmlRunner.ts` - the four checkers.
+- `server/server.js` - API server: auth, attempts, certificate, AI routes, built site.
+- `render.yaml` - Render blueprint.
