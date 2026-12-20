@@ -192,7 +192,11 @@ function parseCookies(header) {
   for (const part of String(header || "").split(";")) {
     const i = part.indexOf("=");
     if (i < 0) continue;
-    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      // Ignore a cookie value that is not valid URL text.
+    }
   }
   return out;
 }
@@ -211,12 +215,19 @@ function sessionCookie(token, maxAgeSeconds) {
   return parts.join("; ");
 }
 
+const BASE_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+};
+
 function json(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": Buffer.byteLength(body),
     "Cache-Control": "no-store",
+    ...BASE_HEADERS,
     ...extraHeaders,
   });
   res.end(body);
@@ -284,6 +295,7 @@ const authHits = new Map();
 function authRateLimited(ip) {
   const now = Date.now();
   const window = 10 * 60 * 1000;
+  if (authHits.size > 5000) authHits.clear();
   const entry = authHits.get(ip);
   if (!entry || entry.reset <= now) {
     authHits.set(ip, { count: 1, reset: now + window });
@@ -863,7 +875,7 @@ function sendFile(req, res, filePath, cacheControl) {
     "Content-Type": MIME[extname(filePath).toLowerCase()] || "application/octet-stream",
     "Content-Length": data.length,
     "Cache-Control": cacheControl,
-    "X-Content-Type-Options": "nosniff",
+    ...BASE_HEADERS,
   });
   res.end(req.method === "HEAD" ? undefined : data);
 }
@@ -906,7 +918,13 @@ async function handle(req, res) {
   const path = url.pathname;
   if (!path.startsWith("/api/")) return serveStatic(req, res, path);
   const method = req.method || "GET";
-  const ip = req.socket.remoteAddress || "unknown";
+  // On a hosted server (Render) a proxy sits in front, so the socket address
+  // is the proxy for every visitor. Use the address the proxy reports there.
+  const forwarded =
+    process.env.NODE_ENV === "production"
+      ? String(req.headers["x-forwarded-for"] || "").split(",")[0].trim()
+      : "";
+  const ip = forwarded || req.socket.remoteAddress || "unknown";
 
   // A JSON content type on writes blocks simple cross-site form posts.
   if (method !== "GET" && method !== "HEAD") {

@@ -44,7 +44,9 @@ ${html}
 function runOne(html: string, css: string, test: TestCase): Promise<CheckResult> {
   return new Promise((resolve) => {
     const iframe = document.createElement("iframe");
-    iframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    // No allow-same-origin: the learner's page runs in its own origin and
+    // cannot touch this site, its data or its signed-in session.
+    iframe.setAttribute("sandbox", "allow-scripts");
     iframe.setAttribute("aria-hidden", "true");
     iframe.setAttribute("tabindex", "-1");
     iframe.style.cssText =
