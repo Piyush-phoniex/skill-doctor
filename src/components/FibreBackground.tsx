@@ -13,6 +13,12 @@ import { useEffect, useRef } from "react";
  * dropped the graphics context), so the same math now runs on the 2D canvas
  * everywhere. The look and motion stay the same.
  *
+ * To keep the page smooth, the expensive parts are done once:
+ *   - each strand's shape is precomputed, not rebuilt every frame,
+ *   - points and colour strings are reused, so little memory is allocated,
+ *   - the canvas is drawn at 30 frames per second (the motion is slow),
+ *   - drawing pauses while the canvas is off screen or the tab is hidden.
+ *
  * Two layers share the same camera clock:
  *   "back"  the full field, drawn behind the whole page.
  *   "front" fewer, nearer strands, drawn over the hero figure only.
@@ -25,9 +31,9 @@ const BOKEH = 26;
 const FRONT_BOKEH = 9;
 
 const FOCAL = 4.6;
+const FRAME_MS = 1000 / 30;
 
 type Layer = "back" | "front";
-type V3 = [number, number, number];
 
 const fract = (x: number) => x - Math.floor(x);
 const smooth = (a: number, b: number, x: number) => {
@@ -36,15 +42,37 @@ const smooth = (a: number, b: number, x: number) => {
 };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-function orbit3(x: number, y: number, z: number, ax: number, ay: number): V3 {
-  const cy = Math.cos(ax);
-  const sy = Math.sin(ax);
-  const cp = Math.cos(ay);
-  const sp = Math.sin(ay);
-  const rx = cy * x + sy * z;
-  const rz = -sy * x + cy * z;
-  return [rx, cp * y - sp * rz, sp * y + cp * rz];
-}
+type Strand = {
+  rootX: number;
+  rootY: number;
+  rootZ: number;
+  ux: number;
+  uy: number;
+  uz: number;
+  px: number;
+  py: number;
+  freq: number;
+  amp: number;
+  w1: number;
+  ph1: number;
+  ph2: number;
+  ph3: number;
+  drop: number;
+  bright: number;
+  wBase: number;
+};
+
+type Ember = {
+  x0: number;
+  speed: number;
+  y0: number;
+  swayAmp: number;
+  swaySpeed: number;
+  swayPhase: number;
+  z: number;
+  alpha: number;
+  rBase: number;
+};
 
 function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
   const ctx = canvas.getContext("2d");
@@ -63,36 +91,94 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 4294967296;
   };
-  const strandSeeds = Array.from({ length: strandCount }, () => [rand(), rand(), rand(), rand()]);
-  const emberSeeds = Array.from({ length: emberCount }, () => [rand(), rand(), rand(), rand()]);
 
-  const pathPoint = (s: number, seed: number[], aspect: number, time: number): V3 => {
-    const rootX = aspect * (0.92 + (seed[0] - 0.5) * 0.5);
-    const rootY = 0.06 + (seed[2] - 0.5) * 0.55;
-    const rootZ = -1.1 + 2.2 * seed[3] + zShift;
-    const ang = Math.PI + (seed[1] - 0.5) * 1.9 + (seed[0] - 0.5) * 0.5;
-    const len = 1.5 + 2.1 * fract(seed[0] * 7.31 + 0.21);
+  // Shape data that never changes while the page is open.
+  const strands: Strand[] = Array.from({ length: strandCount }, () => {
+    const s0 = rand();
+    const s1 = rand();
+    const s2 = rand();
+    const s3 = rand();
+    const rootX = 0.92 + (s0 - 0.5) * 0.5; // scaled by aspect at draw time
+    const rootY = 0.06 + (s2 - 0.5) * 0.55;
+    const rootZ = -1.1 + 2.2 * s3 + zShift;
+    const ang = Math.PI + (s1 - 0.5) * 1.9 + (s0 - 0.5) * 0.5;
+    const len = 1.5 + 2.1 * fract(s0 * 7.31 + 0.21);
     const dx = Math.cos(ang);
     const dy = Math.sin(ang) * 0.62;
-    const dz = (fract(seed[2] * 5.7) - 0.5) * 0.7;
+    const dz = (fract(s2 * 5.7) - 0.5) * 0.7;
     const pl = Math.hypot(dx, dy) || 1;
-    const px = -dy / pl;
-    const py = dx / pl;
-    let x = rootX + dx * len * s;
-    let y = rootY + dy * len * s;
-    let z = rootZ + dz * len * s;
-    const freq = 4.2 + 4.6 * seed[2];
-    const amp = 0.05 + 0.13 * seed[3];
-    const grow = smooth(0, 0.35, s) * (0.3 + 0.7 * s);
-    const wave = Math.sin(s * freq + seed[1] * 6.283 - time * (0.5 + 0.7 * seed[3]));
-    const curl = Math.sin(s * freq * 1.9 + seed[0] * 9.0 - time * 0.9);
-    const off = (wave * amp + curl * amp * 0.35) * grow;
-    x += px * off;
-    y += py * off;
-    z += Math.sin(s * freq * 0.8 + seed[2] * 6.0 - time * 0.45) * 0.35 * grow;
-    y -= 0.1 * s * s * (0.4 + seed[0]);
-    return [x, y, z];
+    return {
+      rootX,
+      rootY,
+      rootZ,
+      ux: dx * len,
+      uy: dy * len,
+      uz: dz * len,
+      px: -dy / pl,
+      py: dx / pl,
+      freq: 4.2 + 4.6 * s2,
+      amp: 0.05 + 0.13 * s3,
+      w1: 0.5 + 0.7 * s3,
+      ph1: s1 * 6.283,
+      ph2: s0 * 9.0,
+      ph3: s2 * 6.0,
+      drop: 0.4 + s0,
+      bright: 0.35 + 0.65 * fract(s1 * 5.7),
+      wBase: 0.8 + 1.0 * s3,
+    };
+  });
+
+  const embers: Ember[] = Array.from({ length: emberCount }, () => {
+    const s0 = rand();
+    const s1 = rand();
+    const s2 = rand();
+    const s3 = rand();
+    return {
+      x0: s0,
+      speed: 0.004 + 0.008 * s3,
+      y0: (s1 - 0.5) * 2.1,
+      swayAmp: 0.05,
+      swaySpeed: 0.22 + 0.3 * s2,
+      swayPhase: s0 * 6.283,
+      z: (s2 - 0.5) * 3.6 + zShift,
+      alpha: 0.10 + 0.22 * s3,
+      rBase: 4.5 + s3 * s3 * 32,
+    };
+  });
+
+  // Precomputed per-segment factors for the wave shapes.
+  const S = new Float32Array(SEGMENTS + 1);
+  const grew = new Float32Array(SEGMENTS + 1);
+  const dropY = new Float32Array(SEGMENTS + 1);
+  for (let i = 0; i <= SEGMENTS; i++) {
+    const s = i / SEGMENTS;
+    S[i] = s;
+    grew[i] = smooth(0, 0.35, s) * (0.3 + 0.7 * s);
+    dropY[i] = 0.1 * s * s;
+  }
+
+  // Reused output buffers for the projected points of one strand.
+  const ptX = new Float32Array(SEGMENTS + 1);
+  const ptY = new Float32Array(SEGMENTS + 1);
+  const ptZ = new Float32Array(SEGMENTS + 1);
+  const ptD = new Float32Array(SEGMENTS + 1);
+
+  // Small cache of colour strings, keyed by rounded alpha. Avoids building
+  // thousands of strings each second.
+  const colorCache = new Map<string, string>();
+  const rgba = (r: number, g: number, b: number, a: number) => {
+    const q = Math.round(Math.max(0, Math.min(1, a)) * 64) / 64;
+    const key = `${r},${g},${b},${q}`;
+    let out = colorCache.get(key);
+    if (!out) {
+      out = `rgba(${r},${g},${b},${q})`;
+      colorCache.set(key, out);
+    }
+    return out;
   };
+  const C0 = rgba(158, 36, 5, 0);
+  const C4 = rgba(255, 168, 77, 0);
+  const E2 = rgba(255, 90, 20, 0);
 
   let widthCss = 1;
   let heightCss = 1;
@@ -102,7 +188,9 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
     const rect = canvas.getBoundingClientRect();
     widthCss = Math.max(1, rect.width);
     heightCss = Math.max(1, rect.height);
-    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    // Full-resolution canvas pixels cost a lot to clear and blend on phones.
+    // One pixel per CSS pixel keeps the thin lines soft and the page smooth.
+    dpr = 1;
     const w = Math.round(widthCss * dpr);
     const h = Math.round(heightCss * dpr);
     if (canvas.width !== w || canvas.height !== h) {
@@ -117,70 +205,100 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
     const aspect = w / Math.max(h, 1);
     const camX = Math.sin(time * 0.11) * 0.1;
     const camY = Math.sin(time * 0.07 + 0.6) * 0.035;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cy = Math.cos(camX);
+    const sy = Math.sin(camX);
+    const cp = Math.cos(camY);
+    const sp = Math.sin(camY);
+    const halfW = w * 0.5;
+    const halfH = h * 0.5;
+    const invAspect = 0.5 / aspect;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.globalCompositeOperation = "lighter";
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    const project = (x: number, y: number, z: number) => {
-      const o = orbit3(x, y, z, camX, camY);
-      const dp = FOCAL / Math.max(FOCAL - o[2], 0.05);
-      return {
-        x: ((o[0] * dp) / aspect * 0.5 + 0.5) * w,
-        y: (0.5 - o[1] * dp * 0.5) * h,
-        z: o[2],
-        dp,
-      };
+    const project = (x: number, y: number, z: number, out: number[]) => {
+      const rx = cy * x + sy * z;
+      const rz = -sy * x + cy * z;
+      const ry = cp * y - sp * rz;
+      const oz = sp * y + cp * rz;
+      const dp = FOCAL / Math.max(FOCAL - oz, 0.05);
+      out[0] = rx * dp * invAspect * halfW + halfW;
+      out[1] = halfH - ry * dp * halfH;
+      out[2] = oz;
+      out[3] = dp;
     };
+    const tmp: number[] = [0, 0, 0, 0];
 
-    for (const seed of strandSeeds) {
-      const pts: Array<{ x: number; y: number; z: number; dp: number }> = [];
+    for (let si = 0; si < strands.length; si++) {
+      const st = strands[si];
+      const rootX = aspect * st.rootX;
+      const freq = st.freq;
+      const amp = st.amp;
+      const t1 = -time * st.w1 + st.ph1;
+      const t2 = -time * 0.9 + st.ph2;
+      const t3 = -time * 0.45 + st.ph3;
+      const f19 = freq * 1.9;
+      const f08 = freq * 0.8;
+
       for (let i = 0; i <= SEGMENTS; i++) {
-        const p = pathPoint(i / SEGMENTS, seed, aspect, time);
-        pts.push(project(p[0], p[1], p[2]));
+        const s = S[i];
+        const grow = grew[i];
+        const wave = Math.sin(s * freq + t1);
+        const curl = Math.sin(s * f19 + t2);
+        const off = (wave * amp + curl * amp * 0.35) * grow;
+        const x = rootX + st.ux * s + st.px * off;
+        const y = st.rootY + st.uy * s + st.py * off - dropY[i] * st.drop;
+        const z = st.rootZ + st.uz * s + Math.sin(s * f08 + t3) * 0.35 * grow;
+        project(x, y, z, tmp);
+        ptX[i] = tmp[0];
+        ptY[i] = tmp[1];
+        ptZ[i] = tmp[2];
+        ptD[i] = tmp[3];
       }
-      const first = pts[0];
-      const last = pts[pts.length - 1];
-      const mid = pts[Math.floor(pts.length / 2)];
-      const bright = 0.35 + 0.65 * fract(seed[1] * 5.7);
-      const depthFade = smooth(-2.6, 0.6, mid.z) * mix(0.55, 1, smooth(0.55, 1.35, mid.dp));
-      const a = bright * 0.62 * layerAlpha * depthFade;
+
+      const mid = SEGMENTS >> 1;
+      const midZ = ptZ[mid];
+      const midD = ptD[mid];
+      const depthFade = smooth(-2.6, 0.6, midZ) * mix(0.55, 1, smooth(0.55, 1.35, midD));
+      const a = st.bright * 0.62 * layerAlpha * depthFade;
       if (a <= 0.01) continue;
-      const wPx = widthScale * (0.8 + 1.0 * seed[3]) * (0.65 + 0.5 / Math.max(mid.dp, 0.2));
+      const wPx = widthScale * st.wBase * (0.65 + 0.5 / Math.max(midD, 0.2));
       ctx.lineWidth = Math.max(1, 1.5 * wPx);
-      const grad = ctx.createLinearGradient(first.x, first.y, last.x, last.y);
-      grad.addColorStop(0, "rgba(158,36,5,0)");
-      grad.addColorStop(0.18, `rgba(176,40,6,${a})`);
-      grad.addColorStop(0.5, `rgba(255,102,20,${a})`);
-      grad.addColorStop(0.8, `rgba(255,150,60,${a * 0.8})`);
-      grad.addColorStop(1, "rgba(255,168,77,0)");
+      const grad = ctx.createLinearGradient(ptX[0], ptY[0], ptX[SEGMENTS], ptY[SEGMENTS]);
+      grad.addColorStop(0, C0);
+      grad.addColorStop(0.18, rgba(176, 40, 6, a));
+      grad.addColorStop(0.5, rgba(255, 102, 20, a));
+      grad.addColorStop(0.8, rgba(255, 150, 60, a * 0.8));
+      grad.addColorStop(1, C4);
       ctx.strokeStyle = grad;
       ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.moveTo(ptX[0], ptY[0]);
+      for (let i = 1; i <= SEGMENTS; i++) ctx.lineTo(ptX[i], ptY[i]);
       ctx.stroke();
     }
 
-    for (const seed of emberSeeds) {
+    for (let ei = 0; ei < embers.length; ei++) {
+      const e = embers[ei];
       const span = aspect * 2.4 + 0.6;
-      const x = fract(seed[0] + time * (0.004 + 0.008 * seed[3])) * span - span * 0.5;
-      const y =
-        (seed[1] - 0.5) * 2.1 +
-        0.05 * Math.sin(time * (0.22 + 0.3 * seed[2]) + seed[0] * 6.283);
-      const z = (seed[2] - 0.5) * 3.6 + zShift;
-      const pr = project(x, y, z);
-      const alpha = (0.10 + 0.22 * seed[3]) * smooth(-2.0, 0.8, pr.z) * layerAlpha;
-      if (alpha <= 0.01) continue;
-      const r = (4.5 + seed[3] * seed[3] * 32) * pr.dp;
+      const x = fract(e.x0 + time * e.speed) * span - span * 0.5;
+      const y = e.y0 + e.swayAmp * Math.sin(time * e.swaySpeed + e.swayPhase);
+      project(x, y, e.z, tmp);
+      const prZ = tmp[2];
+      const prD = tmp[3];
+      const a = e.alpha * smooth(-2.0, 0.8, prZ) * layerAlpha;
+      if (a <= 0.01) continue;
+      const r = e.rBase * prD;
       if (r < 0.5) continue;
-      const glow = ctx.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, r);
-      glow.addColorStop(0, `rgba(255,117,33,${alpha})`);
-      glow.addColorStop(0.45, `rgba(255,100,25,${alpha * 0.45})`);
-      glow.addColorStop(1, "rgba(255,90,20,0)");
+      const glow = ctx.createRadialGradient(tmp[0], tmp[1], 0, tmp[0], tmp[1], r);
+      glow.addColorStop(0, rgba(255, 117, 33, a));
+      glow.addColorStop(0.45, rgba(255, 100, 25, a * 0.45));
+      glow.addColorStop(1, E2);
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(pr.x, pr.y, r, 0, Math.PI * 2);
+      ctx.arc(tmp[0], tmp[1], r, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalCompositeOperation = "source-over";
@@ -191,17 +309,22 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let raf = 0;
   let running = false;
+  let onScreen = true;
   // Still frame for reduced motion: the same pose on both layers.
   let lastTime = 12;
+  let lastDraw = -1e9;
 
   const loop = (now: number) => {
+    raf = requestAnimationFrame(loop);
+    if (now - lastDraw < FRAME_MS - 1) return;
+    lastDraw = now;
     lastTime = now / 1000;
     render(lastTime);
-    raf = requestAnimationFrame(loop);
   };
   const startLoop = () => {
-    if (running || reduced || document.hidden) return;
+    if (running || reduced || document.hidden || !onScreen) return;
     running = true;
+    lastDraw = -1e9;
     raf = requestAnimationFrame(loop);
   };
   const stopLoop = () => {
@@ -218,13 +341,27 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
     if (!running) render(lastTime);
   };
 
-  let observer: ResizeObserver | null = null;
+  let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver === "function") {
-    observer = new ResizeObserver(onResize);
-    observer.observe(canvas);
+    resizeObserver = new ResizeObserver(onResize);
+    resizeObserver.observe(canvas);
   } else {
     window.addEventListener("resize", onResize);
   }
+
+  let viewObserver: IntersectionObserver | null = null;
+  if (typeof IntersectionObserver === "function") {
+    viewObserver = new IntersectionObserver(
+      (entries) => {
+        onScreen = entries[entries.length - 1].isIntersecting;
+        if (onScreen) startLoop();
+        else stopLoop();
+      },
+      { rootMargin: "80px" }
+    );
+    viewObserver.observe(canvas);
+  }
+
   document.addEventListener("visibilitychange", onVisibility);
 
   resize();
@@ -233,7 +370,8 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
 
   return () => {
     stopLoop();
-    observer?.disconnect();
+    resizeObserver?.disconnect();
+    viewObserver?.disconnect();
     window.removeEventListener("resize", onResize);
     document.removeEventListener("visibilitychange", onVisibility);
   };
@@ -241,7 +379,7 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
 
 /**
  * Flowing 3D orange light strands and soft embers. It stays still under
- * reduced motion and stops when the tab is hidden.
+ * reduced motion and stops when it is off screen or the tab is hidden.
  */
 export function FibreBackground({
   className,
