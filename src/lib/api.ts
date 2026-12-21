@@ -87,6 +87,9 @@ export const api = {
     request<{ user: User }>("/api/auth/signup", { method: "POST", body: { name, email, password } }),
   login: (email: string, password: string) =>
     request<{ user: User }>("/api/auth/login", { method: "POST", body: { email, password } }),
+  googleConfig: () => request<{ clientId: string | null }>("/api/auth/google/config"),
+  loginWithGoogle: (credential: string) =>
+    request<{ user: User }>("/api/auth/google", { method: "POST", body: { credential } }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST", body: {} }),
   saveAttempt: (input: {
     skill: SkillId;

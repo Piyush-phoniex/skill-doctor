@@ -52,6 +52,17 @@ Useful settings (environment variables):
 | `NODE_ENV` | - | Set `production` on a server. Adds `Secure` to the login cookie and listens on all addresses. |
 | `INSECURE_COOKIE` | - | Set `1` to keep the cookie without `Secure` on a plain HTTP server. |
 | `GEMINI_API_KEY` | - | Key for Crazy Doctor, voice and new questions. |
+| `GOOGLE_CLIENT_ID` | - | Client ID for "Continue with Google". Without it, the button is hidden. |
+
+### Turn on "Continue with Google"
+
+1. Open Google Cloud Console, create (or pick) a project, and open **Google Auth Platform → Clients → Create client** (API: *Google Identity Services*).
+2. Application type: **Web application**.
+3. Under **Authorized JavaScript origins**, add your site URLs. For example `http://localhost:5173`, `http://127.0.0.1:5173` and `https://skill-doctor.onrender.com` (use your real site URL).
+4. Create the client and copy the **Client ID** (it ends with `.apps.googleusercontent.com`).
+5. Put it in `.env` as `GOOGLE_CLIENT_ID=...` for local use, and add it as an environment variable on Render.
+
+No client secret is needed. The server checks the Google token on every sign in. A Google account with the same email as an email account signs in to that same account, so that email account then needs "Continue with Google".
 
 ## Deploy
 
@@ -62,7 +73,7 @@ Crazy Doctor use `/api`. Static hosts alone (GitHub Pages) cannot run it.
 
 1. Push this folder to a GitHub repository (`.env`, `dist` and `server/data` stay out of git).
 2. In Render: **New → Blueprint** and pick the repository. Render reads `render.yaml`.
-3. When Render asks for `GEMINI_API_KEY`, paste your key. Do not put the key in `render.yaml`.
+3. When Render asks for `GEMINI_API_KEY`, paste your key. Do not put keys in `render.yaml`. If you use Google sign in, also set `GOOGLE_CLIENT_ID` (see above).
 4. Deploy. The health check is `/api/health`. Open the service URL.
 
 Notes for Render:

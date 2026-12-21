@@ -2,7 +2,14 @@
 // Start: node server/server.js   (here: bun server/server.js)
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+import {
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+  createHash,
+  createPublicKey,
+  verify as verifySignature,
+} from "node:crypto";
 import { mkdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -178,6 +185,8 @@ function hashPassword(password) {
 function checkPassword(password, stored) {
   const [saltHex, hashHex] = String(stored).split(":");
   if (!saltHex || !hashHex) return false;
+  // Accounts made with Google have no password hash.
+  if (!/^[0-9a-f]{32,}$/.test(saltHex) || !/^[0-9a-f]{32,}$/.test(hashHex)) return false;
   const expected = Buffer.from(hashHex, "hex");
   const actual = scryptSync(password, Buffer.from(saltHex, "hex"), expected.length);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
@@ -288,6 +297,75 @@ function startSession(userId) {
   const expiresAt = Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000;
   q.insertSession.run(sha256(token), userId, expiresAt, nowIso());
   return { token, maxAge: SESSION_DAYS * 24 * 60 * 60 };
+}
+
+// ── Google ID token check ───────────────────────────────────────────────────
+// The browser gets an ID token from Google. We check its signature with
+// Google's public keys and check that it was made for this site.
+const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
+let googleCerts = { keys: new Map(), expiresAt: 0 };
+
+async function googleCertKey(kid, forceRefresh) {
+  if (forceRefresh || Date.now() >= googleCerts.expiresAt) {
+    let response;
+    try {
+      response = await fetch(GOOGLE_CERTS_URL, { signal: AbortSignal.timeout(8000) });
+    } catch {
+      throw httpError(502, "Google sign in is not reachable now. Try again.");
+    }
+    if (!response.ok) throw httpError(502, "Google sign in is not reachable now. Try again.");
+    const data = await response.json().catch(() => null);
+    const keys = new Map();
+    for (const jwk of Array.isArray(data?.keys) ? data.keys : []) {
+      if (jwk && jwk.kid && jwk.kty === "RSA") keys.set(jwk.kid, jwk);
+    }
+    const maxAge = Number(/max-age=(\d+)/.exec(response.headers.get("cache-control") || "")?.[1] || 3600);
+    googleCerts = {
+      keys,
+      expiresAt: Date.now() + Math.max(60, Math.min(maxAge, 86400)) * 1000,
+    };
+  }
+  return googleCerts.keys.get(kid) || null;
+}
+
+async function verifyGoogleCredential(credential) {
+  const failSignIn = (status, message) => httpError(status, message);
+  const bad = () => failSignIn(401, "Google sign in did not work. Try again.");
+  const parts = typeof credential === "string" ? credential.split(".") : [];
+  if (parts.length !== 3) throw bad();
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  } catch {
+    throw bad();
+  }
+  if (!header || header.alg !== "RS256" || typeof header.kid !== "string" || !payload) throw bad();
+
+  const signed = Buffer.from(`${parts[0]}.${parts[1]}`);
+  const signature = Buffer.from(parts[2], "base64url");
+  const check = (jwk) => {
+    try {
+      return verifySignature("RSA-SHA256", signed, createPublicKey({ key: jwk, format: "jwk" }), signature);
+    } catch {
+      return false;
+    }
+  };
+  let jwk = await googleCertKey(header.kid, false);
+  if (!jwk) jwk = await googleCertKey(header.kid, true);
+  if (!jwk || !check(jwk)) throw bad();
+
+  const issuerOk = payload.iss === "accounts.google.com" || payload.iss === "https://accounts.google.com";
+  if (!issuerOk || payload.aud !== process.env.GOOGLE_CLIENT_ID) throw bad();
+  if (!(Number(payload.exp) * 1000 > Date.now())) throw bad();
+  if (payload.email_verified !== true && payload.email_verified !== "true") {
+    throw failSignIn(400, "Your Google email is not verified.");
+  }
+  const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+  if (!EMAIL_RE.test(email) || email.length > 254) throw bad();
+  const name = text(payload.name, 60) || email.split("@")[0].slice(0, 60) || "Learner";
+  return { email, name };
 }
 
 // Simple in-memory limit for sign-in and sign-up: 20 tries per 10 minutes per IP.
@@ -939,6 +1017,30 @@ async function handle(req, res) {
   }
 
   // ── Auth ──
+  // ── Google sign in ──
+  if (method === "GET" && path === "/api/auth/google/config") {
+    return json(res, 200, { clientId: process.env.GOOGLE_CLIENT_ID || null });
+  }
+
+  if (method === "POST" && path === "/api/auth/google") {
+    if (!process.env.GOOGLE_CLIENT_ID) {
+      return fail(res, 503, "Google sign in is not set up yet. Use email and password.");
+    }
+    if (authRateLimited(ip)) return fail(res, 429, "Too many tries. Wait a few minutes.");
+    const body = await readJson(req);
+    const profile = await verifyGoogleCredential(body.credential);
+    let row = q.userByEmail.get(profile.email);
+    if (!row) {
+      const id = randomBytes(12).toString("hex");
+      // "google:" marks an account that has no password.
+      q.insertUser.run(id, profile.name, profile.email, `google:${randomBytes(16).toString("hex")}`, nowIso());
+      row = q.userByEmail.get(profile.email);
+    }
+    q.deleteExpiredSessions.run(Date.now());
+    const { token, maxAge } = startSession(row.id);
+    return json(res, 200, { user: publicUser(row) }, { "Set-Cookie": sessionCookie(token, maxAge) });
+  }
+
   if (method === "POST" && (path === "/api/auth/signup" || path === "/api/auth/login")) {
     if (authRateLimited(ip)) return fail(res, 429, "Too many tries. Wait a few minutes.");
     const body = await readJson(req);
@@ -969,6 +1071,9 @@ async function handle(req, res) {
     }
 
     const row = q.userByEmail.get(email);
+    if (row && String(row.password_hash).startsWith("google:")) {
+      return fail(res, 401, "This account uses Google sign in. Use Continue with Google.");
+    }
     if (!row || !checkPassword(password, row.password_hash)) {
       return fail(res, 401, "Email or password is not correct.");
     }
