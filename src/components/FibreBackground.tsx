@@ -37,7 +37,7 @@ out float vAlpha;
 const float FOCAL = 4.6;
 
 vec2 camOrbit() {
-  return vec2(sin(uTime * 0.075) * 0.10, sin(uTime * 0.05 + 0.6) * 0.035);
+  return vec2(sin(uTime * 0.11) * 0.10, sin(uTime * 0.07 + 0.6) * 0.035);
 }
 
 vec3 orbit(vec3 v, vec2 a) {
@@ -53,29 +53,29 @@ vec3 pathPoint(float s, vec4 seed, float aspect) {
   // Each strand leaves one tight knot just past the right edge and sweeps
   // across the whole page to the left edge (and a little past it).
   vec3 root = vec3(
-    aspect * (1.02 + (seed.x - 0.5) * 0.1),
-    0.06 + (seed.z - 0.5) * 0.24,
+    aspect * (1.0 + (seed.x - 0.5) * 0.12),
+    0.06 + (seed.z - 0.5) * 0.42,
     -1.1 + 2.2 * seed.w + uZShift
   );
   float spread = fract(seed.x * 7.31 + 0.21);
-  float lenX = (root.x + aspect * 1.06) * (0.95 + 0.35 * spread);
+  float lenX = (root.x + aspect * 1.06) * (0.9 + 0.4 * spread);
   // Fan slope: how far up or down the strand goes as it moves left.
-  float slope = (seed.y - 0.5) * 1.1 + (seed.x - 0.5) * 0.3;
-  vec3 dir = normalize(vec3(-1.0, slope * 0.6, (fract(seed.z * 5.7) - 0.5) * 0.35));
-  float len = lenX / max(-dir.x, 0.5);
+  float slope = (seed.y - 0.5) * 1.6 + (seed.x - 0.5) * 0.4;
+  vec3 dir = normalize(vec3(-1.0, slope * 0.58, (fract(seed.z * 5.7) - 0.5) * 0.5));
+  float len = lenX / max(-dir.x, 0.4);
   vec3 perp = normalize(vec3(-dir.y, dir.x, 0.0));
   vec3 p = root + dir * len * s;
 
-  float freq = 4.2 + 4.6 * seed.z;
-  float amp = 0.085 + 0.19 * seed.w;
+  float freq = 6.0 + 5.5 * seed.z;
+  float amp = 0.10 + 0.22 * seed.w;
   float grow = smoothstep(0.0, 0.35, s) * (0.3 + 0.7 * s);
-  float wave = sin(s * freq + seed.y * 6.283 - uTime * (0.32 + 0.42 * seed.w));
-  float curl = sin(s * freq * 1.9 + seed.x * 9.0 - uTime * 0.55);
+  float wave = sin(s * freq + seed.y * 6.283 - uTime * (0.5 + 0.7 * seed.w));
+  float curl = sin(s * freq * 1.9 + seed.x * 9.0 - uTime * 0.9);
   // Slow water-like drift that travels along the strand.
   float flow = sin(s * 2.6 - uTime * 0.3 + seed.y * 3.0 + seed.z) * 0.035 * s;
   p += perp * (wave * amp + curl * amp * 0.35 + flow) * grow;
   // Depth sway: the strand twists toward and away from the camera.
-  p.z += sin(s * freq * 0.8 + seed.z * 6.0 - uTime * 0.28) * 0.35 * grow;
+  p.z += sin(s * freq * 0.8 + seed.z * 6.0 - uTime * 0.45) * 0.35 * grow;
   p.y -= 0.10 * s * s * (0.4 + seed.x);
   return p;
 }
@@ -102,7 +102,7 @@ void main() {
   vAcross = aSide;
 
   float bright = 0.35 + 0.65 * fract(aSeed.y * 5.7);
-  float shimmer = 0.8 + 0.2 * sin(uTime * 0.7 + aSeed.x * 12.0 + s * 6.0);
+  float shimmer = 0.8 + 0.2 * sin(uTime * 1.1 + aSeed.x * 12.0 + s * 6.0);
   float rootFade = smoothstep(0.0, 0.2, s);
   float tipFade = 1.0 - smoothstep(0.62, 1.0, s);
   float depthFade = smoothstep(-2.6, 0.6, p.z) * mix(0.55, 1.0, smoothstep(0.55, 1.35, dp));
@@ -153,10 +153,10 @@ vec3 orbit(vec3 v, vec2 a) {
 
 void main() {
   float aspect = uRes.x / max(uRes.y, 1.0);
-  vec2 cam = vec2(sin(uTime * 0.075) * 0.10, sin(uTime * 0.05 + 0.6) * 0.035);
+  vec2 cam = vec2(sin(uTime * 0.11) * 0.10, sin(uTime * 0.07 + 0.6) * 0.035);
   float w = aspect * 2.4 + 0.6;
-  float x = fract(aSeed.x + uTime * (0.0025 + 0.005 * aSeed.w)) * w - w * 0.5;
-  float y = (aSeed.y - 0.5) * 2.1 + 0.05 * sin(uTime * (0.14 + 0.2 * aSeed.z) + aSeed.x * 6.283);
+  float x = fract(aSeed.x + uTime * (0.004 + 0.008 * aSeed.w)) * w - w * 0.5;
+  float y = (aSeed.y - 0.5) * 2.1 + 0.05 * sin(uTime * (0.22 + 0.3 * aSeed.z) + aSeed.x * 6.283);
   float z = (aSeed.z - 0.5) * 3.6 + uZShift;
   vec3 p = orbit(vec3(x, y, z), cam);
   float dp = FOCAL / (FOCAL - p.z);
@@ -271,33 +271,33 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
     : allEmberSeeds;
 
   const pathPoint = (s: number, seed: number[], aspect: number, time: number): V3 => {
-    const rootX = aspect * (1.02 + (seed[0] - 0.5) * 0.1);
-    const rootY = 0.06 + (seed[2] - 0.5) * 0.24;
+    const rootX = aspect * (1.0 + (seed[0] - 0.5) * 0.12);
+    const rootY = 0.06 + (seed[2] - 0.5) * 0.42;
     const rootZ = -1.1 + 2.2 * seed[3] + zShift;
     const spread = fract(seed[0] * 7.31 + 0.21);
-    const lenX = (rootX + aspect * 1.06) * (0.95 + 0.35 * spread);
-    const slope = (seed[1] - 0.5) * 1.1 + (seed[0] - 0.5) * 0.3;
-    const dl = Math.hypot(1, slope * 0.6, (fract(seed[2] * 5.7) - 0.5) * 0.35) || 1;
+    const lenX = (rootX + aspect * 1.06) * (0.9 + 0.4 * spread);
+    const slope = (seed[1] - 0.5) * 1.6 + (seed[0] - 0.5) * 0.4;
+    const dl = Math.hypot(1, slope * 0.58, (fract(seed[2] * 5.7) - 0.5) * 0.5) || 1;
     const dx = -1 / dl;
-    const dy = (slope * 0.6) / dl;
-    const dz = ((fract(seed[2] * 5.7) - 0.5) * 0.35) / dl;
-    const len = lenX / Math.max(-dx, 0.5);
+    const dy = (slope * 0.58) / dl;
+    const dz = ((fract(seed[2] * 5.7) - 0.5) * 0.5) / dl;
+    const len = lenX / Math.max(-dx, 0.4);
     const pl = Math.hypot(dx, dy) || 1;
     const px = -dy / pl;
     const py = dx / pl;
     let x = rootX + dx * len * s;
     let y = rootY + dy * len * s;
     let z = rootZ + dz * len * s;
-    const freq = 4.2 + 4.6 * seed[2];
-    const amp = 0.085 + 0.19 * seed[3];
+    const freq = 6.0 + 5.5 * seed[2];
+    const amp = 0.10 + 0.22 * seed[3];
     const grow = smooth(0, 0.35, s) * (0.3 + 0.7 * s);
-    const wave = Math.sin(s * freq + seed[1] * 6.283 - time * (0.32 + 0.42 * seed[3]));
-    const curl = Math.sin(s * freq * 1.9 + seed[0] * 9.0 - time * 0.55);
+    const wave = Math.sin(s * freq + seed[1] * 6.283 - time * (0.5 + 0.7 * seed[3]));
+    const curl = Math.sin(s * freq * 1.9 + seed[0] * 9.0 - time * 0.9);
     const flow = Math.sin(s * 2.6 - time * 0.3 + seed[1] * 3.0 + seed[2]) * 0.035 * s;
     const off = (wave * amp + curl * amp * 0.35 + flow) * grow;
     x += px * off;
     y += py * off;
-    z += Math.sin(s * freq * 0.8 + seed[2] * 6.0 - time * 0.28) * 0.35 * grow;
+    z += Math.sin(s * freq * 0.8 + seed[2] * 6.0 - time * 0.45) * 0.35 * grow;
     y -= 0.1 * s * s * (0.4 + seed[0]);
     return [x, y, z];
   };
@@ -323,8 +323,8 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
     const w = widthCss;
     const h = heightCss;
     const aspect = w / Math.max(h, 1);
-    const camX = Math.sin(time * 0.075) * 0.1;
-    const camY = Math.sin(time * 0.05 + 0.6) * 0.035;
+    const camX = Math.sin(time * 0.11) * 0.1;
+    const camY = Math.sin(time * 0.07 + 0.6) * 0.035;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.globalCompositeOperation = "lighter";
@@ -354,7 +354,7 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
       ctx.lineWidth = Math.max(1, 1.3 * wPx);
       // Same fade along the strand as the shader: soft root, bright middle,
       // soft tip, so the 2D field reads like the WebGL field.
-      const shimmer = 0.8 + 0.2 * Math.sin(time * 0.7 + seed[0] * 12.0 + 4.0);
+      const shimmer = 0.8 + 0.2 * Math.sin(time * 1.1 + seed[0] * 12.0 + 4.0);
       const b = a * shimmer;
       const grad = ctx.createLinearGradient(first.x, first.y, last.x, last.y);
       grad.addColorStop(0, "rgba(158,36,5,0)");
@@ -372,8 +372,8 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
 
     for (const seed of emberSeeds) {
       const span = aspect * 2.4 + 0.6;
-      const x = fract(seed[0] + time * (0.0025 + 0.005 * seed[3])) * span - span * 0.5;
-      const y = (seed[1] - 0.5) * 2.1 + 0.05 * Math.sin(time * (0.14 + 0.2 * seed[2]) + seed[0] * 6.283);
+      const x = fract(seed[0] + time * (0.004 + 0.008 * seed[3])) * span - span * 0.5;
+      const y = (seed[1] - 0.5) * 2.1 + 0.05 * Math.sin(time * (0.22 + 0.3 * seed[2]) + seed[0] * 6.283);
       const z = (seed[2] - 0.5) * 3.6 + zShift;
       const pr = project(x, y, z);
       const alpha = (0.10 + 0.22 * seed[3]) * smooth(-2.0, 0.8, pr.z) * layerAlpha;
