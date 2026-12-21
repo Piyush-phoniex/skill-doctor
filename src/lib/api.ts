@@ -111,6 +111,8 @@ export const api = {
     request<{ reply: string; replyLang: string }>("/api/chat", { method: "POST", body: input }),
   tts: (text: string) =>
     request<{ audio: string; mime: string }>("/api/tts", { method: "POST", body: { text } }),
+  stt: (audio: string, mime: string) =>
+    request<{ text: string }>("/api/stt", { method: "POST", body: { audio, mime } }),
   generateQuestion: (input: { skill: SkillId; level: number; avoid: string[] }) =>
     request<{ question: Problem }>("/api/questions/generate", { method: "POST", body: input }),
 

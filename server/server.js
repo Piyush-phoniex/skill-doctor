@@ -53,10 +53,15 @@ const BODY_LIMIT = 256 * 1024;
 
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || "gemini-3.1-flash-lite";
+const CHAT_FALLBACK_MODEL = process.env.GEMINI_CHAT_FALLBACK_MODEL || "gemini-3.5-flash-lite";
 const QUESTION_MODEL = process.env.GEMINI_QUESTION_MODEL || "gemini-3.1-flash-lite";
 const QUESTION_FALLBACK_MODEL = process.env.GEMINI_QUESTION_FALLBACK_MODEL || "gemini-3.8-flash";
-const TTS_MODEL = process.env.GEMINI_TTS_MODEL || "gemini-3.1-flash-tts-preview";
+const TTS_MODEL = process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts";
+const TTS_FALLBACK_MODEL = process.env.GEMINI_TTS_FALLBACK_MODEL || "gemini-3.8-flash-lite-tts";
 const TTS_VOICE = process.env.GEMINI_TTS_VOICE || "Kore";
+const STT_MODEL = process.env.GEMINI_STT_MODEL || "gemini-3.1-flash-lite";
+const STT_FALLBACK_MODEL = process.env.GEMINI_STT_FALLBACK_MODEL || "gemini-3.5-flash-lite";
+const STT_BODY_LIMIT = 2 * 1024 * 1024;
 
 const SKILL_IDS = new Set(["python", "javascript", "html-css", "dsa", "sql"]);
 const SKILL_NAMES = {
@@ -250,13 +255,13 @@ function httpError(status, message) {
   return Object.assign(new Error(message), { status });
 }
 
-function readJson(req) {
+function readJson(req, limit = BODY_LIMIT) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > BODY_LIMIT) {
+      if (size > limit) {
         reject(httpError(413, "Request body is too large."));
         req.destroy();
         return;
@@ -553,31 +558,41 @@ async function handleChat(body) {
     'Answer with JSON only, in this shape: {"reply": string, "replyLang": "en" | "hi" | "hi-en"}.',
   ].join("\n\n");
 
-  const raw = await callGemini(
-    CHAT_MODEL,
-    {
-      systemInstruction: { parts: [{ text: system }] },
-      contents: messages.map((message) => ({
-        role: message.role === "user" ? "user" : "model",
-        parts: [{ text: message.text }],
-      })),
-      generationConfig: {
-        maxOutputTokens: 900,
-        temperature: 0.6,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: "OBJECT",
-          properties: {
-            reply: { type: "STRING" },
-            replyLang: { type: "STRING" },
-          },
-          required: ["reply", "replyLang"],
+  const chatPayload = {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: messages.map((message) => ({
+      role: message.role === "user" ? "user" : "model",
+      parts: [{ text: message.text }],
+    })),
+    generationConfig: {
+      maxOutputTokens: 900,
+      temperature: 0.6,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          reply: { type: "STRING" },
+          replyLang: { type: "STRING" },
         },
-        thinkingConfig: { thinkingLevel: "low" },
+        required: ["reply", "replyLang"],
       },
+      thinkingConfig: { thinkingLevel: "low" },
     },
-    45_000,
-  );
+  };
+  // Use the backup model when the first one is busy or out of quota.
+  let raw = "";
+  let chatError = null;
+  for (const model of [CHAT_MODEL, CHAT_FALLBACK_MODEL]) {
+    try {
+      raw = await callGemini(model, chatPayload, 45_000);
+      chatError = null;
+      break;
+    } catch (error) {
+      chatError = error;
+      if (error?.status !== 429 && error?.status !== 502) throw error;
+    }
+  }
+  if (chatError) throw chatError;
 
   const parsed = parseJsonObject(raw);
   let reply = parsed && typeof parsed.reply === "string" ? parsed.reply.trim() : "";
@@ -629,41 +644,117 @@ async function callGeminiRaw(model, body, timeoutMs) {
   return data;
 }
 
+// Turn the model's audio into raw 16-bit mono PCM. Some models send a WAV file.
+function rawAudio(inline) {
+  const bytes = Buffer.from(inline.data, "base64");
+  const mime = inline.mimeType || "audio/l16; rate=24000; channels=1";
+  if (bytes.length > 44 && bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WAVE") {
+    let rate = 24000;
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+      const id = bytes.toString("latin1", offset, offset + 4);
+      const size = bytes.readUInt32LE(4 + offset);
+      const start = offset + 8;
+      if (id === "fmt " && size >= 16) rate = bytes.readUInt32LE(start + 4) || 24000;
+      if (id === "data") {
+        const pcm = bytes.subarray(start, Math.min(bytes.length, start + size));
+        return { audio: pcm.toString("base64"), mime: `audio/l16; rate=${rate}; channels=1` };
+      }
+      offset = start + size + (size % 2);
+    }
+  }
+  return { audio: inline.data, mime };
+}
+
 async function handleSpeech(body) {
   const speechText = typeof body.text === "string" ? body.text.trim() : "";
   if (speechText.length < 1 || speechText.length > 1200) {
     throw httpError(400, "Send 1 to 1200 characters to speak.");
   }
-  const data = await callGeminiRaw(
-    TTS_MODEL,
-    {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text:
-                "Read this text aloud exactly as written. Use a warm, clear, friendly voice. " +
-                "Speak Hindi text in Hindi and English text in English. Do not add or remove any words.\n\n" +
-                speechText,
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        responseModalities: ["AUDIO"],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } },
+  const payload = {
+    contents: [
+      {
+        role: "user",
+        parts: [
+          {
+            text:
+              "Read this text aloud exactly as written. Use a warm, clear, friendly voice. " +
+              "Speak Hindi text in Hindi and English text in English. Do not add or remove any words.\n\n" +
+              speechText,
+          },
+        ],
       },
+    ],
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } },
     },
-    60_000,
-  );
+  };
+  // Use the same voice on the backup model if the first one is out of quota.
+  const models = [TTS_MODEL, TTS_FALLBACK_MODEL];
+  let data = null;
+  let lastError = null;
+  for (const model of models) {
+    try {
+      data = await callGeminiRaw(model, payload, 60_000);
+      lastError = null;
+      break;
+    } catch (error) {
+      lastError = error;
+      if (error?.status !== 429 && error?.status !== 502) throw error;
+    }
+  }
+  if (lastError) throw lastError;
   const parts = data?.candidates?.[0]?.content?.parts || [];
   const audio = parts.find((part) => part?.inlineData?.data);
   if (!audio) throw httpError(502, "The voice gave no audio. Try again.");
-  return {
-    audio: audio.inlineData.data,
-    mime: audio.inlineData.mimeType || "audio/l16; rate=24000; channels=1",
+  return rawAudio(audio.inlineData);
+}
+
+// Voice input: hear a short recording and turn the words into text.
+async function handleSpeechToText(body) {
+  const base64 = typeof body.audio === "string" ? body.audio.trim() : "";
+  const mime = typeof body.mime === "string" && body.mime ? body.mime.slice(0, 80) : "audio/wav";
+  if (!base64) throw httpError(400, "Send the recorded audio to listen to.");
+  if (base64.length > 1_900_000) throw httpError(413, "The recording is too long. Speak for a shorter time.");
+  const payload = {
+    contents: [
+      {
+        role: "user",
+        parts: [
+          { inlineData: { mimeType: mime, data: base64 } },
+          {
+            text:
+              "Transcribe the speech in this audio exactly as spoken. The speaker may use English, Hindi or a mix. " +
+              "Return only the transcript text. No quotes, no notes.",
+          },
+        ],
+      },
+    ],
+    generationConfig: { temperature: 0 },
   };
+  // A backup model keeps the mic working when one model is busy or out of quota.
+  let data = null;
+  let lastError = null;
+  for (const model of [STT_MODEL, STT_FALLBACK_MODEL]) {
+    try {
+      data = await callGeminiRaw(model, payload, 45_000);
+      lastError = null;
+      break;
+    } catch (error) {
+      lastError = error;
+      if (error?.status !== 429 && error?.status !== 502) throw error;
+    }
+  }
+  if (lastError) throw lastError;
+  const heard = (data?.candidates?.[0]?.content?.parts || [])
+    .map((part) => (typeof part?.text === "string" ? part.text : ""))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 1000);
+  if (!heard) throw httpError(422, "I did not hear any words. Tap the mic and try again.");
+  return { text: heard };
 }
 
 // ── New questions made for a skill and level ────────────────────────────────
@@ -1110,6 +1201,14 @@ async function handle(req, res) {
     }
     const body = await readJson(req);
     return json(res, 200, await handleSpeech(body));
+  }
+
+  if (method === "POST" && path === "/api/stt") {
+    if (aiRateLimited("stt", ip, 60, 5 * 60 * 1000)) {
+      return fail(res, 429, "The microphone needs a short rest. Wait a few minutes and try again.");
+    }
+    const body = await readJson(req, STT_BODY_LIMIT);
+    return json(res, 200, await handleSpeechToText(body));
   }
 
   if (method === "POST" && path === "/api/questions/generate") {

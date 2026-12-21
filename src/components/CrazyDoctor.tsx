@@ -56,6 +56,157 @@ function pcmToBuffer(ctx: AudioContext, bytes: Uint8Array, mime: string): AudioB
   return buffer;
 }
 
+/** Lower the sample rate to 16 kHz for a small voice upload. */
+function resample(input: Float32Array, inRate: number, outRate: number): Float32Array {
+  if (inRate === outRate) return input;
+  const ratio = inRate / outRate;
+  const length = Math.max(1, Math.floor(input.length / ratio));
+  const out = new Float32Array(length);
+  for (let i = 0; i < length; i += 1) {
+    const pos = i * ratio;
+    const i0 = Math.floor(pos);
+    const frac = pos - i0;
+    const a = input[i0] ?? 0;
+    const b = input[Math.min(i0 + 1, input.length - 1)] ?? 0;
+    out[i] = a + (b - a) * frac;
+  }
+  return out;
+}
+
+/** Mono 16-bit PCM as a WAV file, so the server can hear it on every browser. */
+function encodeWav(samples: Float32Array, inRate: number): Uint8Array {
+  const pcm = resample(samples, inRate, 16000);
+  const bytes = new Uint8Array(44 + pcm.length * 2);
+  const view = new DataView(bytes.buffer);
+  const writeText = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i += 1) bytes[offset + i] = value.charCodeAt(i);
+  };
+  writeText(0, "RIFF");
+  view.setUint32(4, 36 + pcm.length * 2, true);
+  writeText(8, "WAVE");
+  writeText(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true);
+  view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeText(36, "data");
+  view.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, pcm[i]));
+    view.setInt16(44 + i * 2, Math.round(clamped * 32767), true);
+  }
+  return bytes;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x2000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+type MicSession = {
+  mode: "starting" | "recording" | "speech";
+  recognition: SpeechRecognitionLike | null;
+  finalText: string;
+  errorCode: string | null;
+  recorder: BackupRecorder | null;
+  ended: boolean;
+};
+
+type BackupRecorder = {
+  /** Stop the mic. Returns the WAV upload, or null when nobody spoke. */
+  stop: () => { audio: string; mime: string } | null;
+  cancel: () => void;
+};
+
+/** Record the mic in the page. This works even when the browser's own speech service is blocked. */
+async function startBackupRecorder(
+  onDone: () => void,
+  isCancelled: () => boolean,
+): Promise<BackupRecorder | null> {
+  if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined") return null;
+  // Do not wait forever if the browser holds a permission prompt.
+  const micRequest = navigator.mediaDevices.getUserMedia({ audio: true });
+  const timeout = new Promise<null>((resolve) => {
+    window.setTimeout(() => resolve(null), 8000);
+  });
+  const stream = await Promise.race([micRequest, timeout]).catch(() => null);
+  if (!stream) {
+    // Stop the mic if it turns on later.
+    void micRequest.then((late) => late.getTracks().forEach((track) => track.stop())).catch(() => undefined);
+    return null;
+  }
+  if (isCancelled()) {
+    stream.getTracks().forEach((track) => track.stop());
+    return null;
+  }
+  const ctx = new AudioContext();
+  if (ctx.state === "suspended") void ctx.resume();
+  const rate = ctx.sampleRate;
+  const source = ctx.createMediaStreamSource(stream);
+  const node = ctx.createScriptProcessor(4096, 1, 1);
+  const chunks: Float32Array[] = [];
+  const startedAt = performance.now();
+  let spoke = false;
+  let quietSince = 0;
+  let active = true;
+  const cleanup = () => {
+    if (!active) return;
+    active = false;
+    try {
+      node.onaudioprocess = null;
+      node.disconnect();
+      source.disconnect();
+      void ctx.close();
+      stream.getTracks().forEach((track) => track.stop());
+    } catch {
+      // Already closed.
+    }
+  };
+  node.onaudioprocess = (event) => {
+    if (!active) return;
+    const input = event.inputBuffer.getChannelData(0);
+    // Keep the speakers silent so the mic does not echo.
+    event.outputBuffer.getChannelData(0).fill(0);
+    chunks.push(new Float32Array(input));
+    let sum = 0;
+    for (let i = 0; i < input.length; i += 2) sum += input[i] * input[i];
+    const loud = Math.sqrt(sum / (input.length / 2));
+    const now = performance.now();
+    if (loud > 0.018) {
+      spoke = true;
+      quietSince = 0;
+    } else if (spoke) {
+      if (!quietSince) quietSince = now;
+      else if (now - quietSince > 1400) onDone();
+    }
+    if (now - startedAt > 20_000) onDone();
+  };
+  source.connect(node);
+  node.connect(ctx.destination);
+  return {
+    stop: () => {
+      cleanup();
+      if (!spoke) return null;
+      const total = chunks.reduce((count, part) => count + part.length, 0);
+      const merged = new Float32Array(total);
+      let at = 0;
+      for (const part of chunks) {
+        merged.set(part, at);
+        at += part.length;
+      }
+      return { audio: bytesToBase64(encodeWav(merged, rate)), mime: "audio/wav" };
+    },
+    cancel: cleanup,
+  };
+}
+
 const SUGGESTIONS_TEST = [
   "Give me a hint",
   "Explain the problem in simple words",
@@ -88,12 +239,14 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
   const [lang, setLang] = useState<DoctorLang>("auto");
   const [voiceOn, setVoiceOn] = useState(true);
   const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [speaking, setSpeaking] = useState<"idle" | "loading" | "playing">("idle");
   const [micSupported, setMicSupported] = useState(false);
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const micRef = useRef<MicSession | null>(null);
+  const transcribingRef = useRef(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
   const busyRef = useRef(false);
@@ -104,9 +257,18 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
   }, [messages]);
 
   useEffect(() => {
-    setMicSupported(Boolean(getSpeechRecognition()));
+    setMicSupported(
+      Boolean(getSpeechRecognition()) || Boolean(navigator.mediaDevices?.getUserMedia),
+    );
     return () => {
-      recognitionRef.current?.stop();
+      const session = micRef.current;
+      micRef.current = null;
+      try {
+        session?.recognition?.stop();
+      } catch {
+        // Already stopped.
+      }
+      session?.recorder?.cancel();
       sourceRef.current?.stop();
       window.speechSynthesis?.cancel();
     };
@@ -221,56 +383,135 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSignal]);
 
-  const toggleMic = () => {
+  /** Send a saved recording to the server and ask Crazy Doctor with the words it hears. */
+  const transcribeAndSend = async (audio: string, mime: string) => {
+    transcribingRef.current = true;
+    setTranscribing(true);
+    setError("");
+    try {
+      const { text: heard } = await api.stt(audio, mime);
+      await send(heard);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "I could not hear your voice. Tap the mic and try again.",
+      );
+    } finally {
+      transcribingRef.current = false;
+      setTranscribing(false);
+    }
+  };
+
+  /** End one mic session: use the live words, or send the recording to the server. */
+  const finishMic = async () => {
+    const session = micRef.current;
+    if (!session || session.ended) return;
+    const wasStarting = session.mode === "starting";
+    session.ended = true;
+    micRef.current = null;
+    setListening(false);
+    try {
+      session.recognition?.stop();
+    } catch {
+      // Already stopped.
+    }
+    const recording = session.recorder?.stop() ?? null;
+    const finalText = session.finalText.trim();
+    if (finalText) {
+      await send(finalText);
+      return;
+    }
+    if (recording) {
+      await transcribeAndSend(recording.audio, recording.mime);
+      return;
+    }
+    if (wasStarting) return;
+    const code = session.errorCode;
+    if (code === "not-allowed" || code === "service-not-allowed") {
+      setError("Microphone permission is blocked. Allow the microphone and try again.");
+    } else if (code === "no-speech" || !code) {
+      setError("I did not hear anything. Tap the mic and speak again.");
+    } else {
+      setError("I could not hear your voice. Tap the mic and try again, or type your question.");
+    }
+  };
+
+  /** Start one mic session: record in the page first, else use the browser's own speech service. */
+  const startListening = async (session: MicSession) => {
+    const recorder = await startBackupRecorder(
+      () => {
+        if (micRef.current === session) void finishMic();
+      },
+      () => session.ended,
+    );
+    if (session.ended) {
+      recorder?.cancel();
+      return;
+    }
+    if (recorder) {
+      session.mode = "recording";
+      session.recorder = recorder;
+      return;
+    }
     const Recognition = getSpeechRecognition();
     if (!Recognition) {
-      setError("Voice input is not supported in this browser. Type your question instead.");
-      return;
-    }
-    if (listening) {
-      recognitionRef.current?.stop();
+      session.ended = true;
+      micRef.current = null;
       setListening(false);
+      setError("The microphone could not start. Allow the microphone for this site and try again.");
       return;
     }
-    setError("");
-    stopVoice();
     try {
       const recognition = new Recognition();
       recognition.lang = lang === "hi" ? "hi-IN" : "en-IN";
       recognition.interimResults = true;
       recognition.continuous = false;
       recognition.maxAlternatives = 1;
-      let finalText = "";
       recognition.onresult = (event) => {
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i += 1) {
           const result = event.results[i];
           const transcript = result[0]?.transcript ?? "";
-          if (result.isFinal) finalText += transcript;
+          if (result.isFinal) session.finalText += transcript;
           else interim += transcript;
         }
-        setInput(finalText || interim);
+        setInput(session.finalText || interim);
       };
       recognition.onerror = (event) => {
-        setListening(false);
-        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-          setError("Microphone permission is blocked. Allow the microphone and try again.");
-        } else if (event.error === "no-speech") {
-          setError("I did not hear anything. Tap the mic and speak again.");
-        }
+        session.errorCode = event.error ?? "unknown";
       };
       recognition.onend = () => {
-        setListening(false);
-        recognitionRef.current = null;
-        if (finalText.trim()) void send(finalText);
+        if (micRef.current === session) void finishMic();
       };
-      recognitionRef.current = recognition;
+      session.mode = "speech";
+      session.recognition = recognition;
       recognition.start();
-      setListening(true);
     } catch {
+      session.ended = true;
+      micRef.current = null;
       setListening(false);
       setError("The microphone could not start. Try again.");
     }
+  };
+
+  const toggleMic = () => {
+    if (transcribingRef.current) return;
+    if (listening) {
+      void finishMic();
+      return;
+    }
+    setError("");
+    stopVoice();
+    const session: MicSession = {
+      mode: "starting",
+      recognition: null,
+      finalText: "",
+      errorCode: null,
+      recorder: null,
+      ended: false,
+    };
+    micRef.current = session;
+    setListening(true);
+    void startListening(session);
   };
 
   const toggleOpen = () => {
@@ -278,7 +519,7 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
       const next = !prev;
       if (next) window.setTimeout(() => inputRef.current?.focus(), 60);
       else {
-        recognitionRef.current?.stop();
+        if (micRef.current) void finishMic();
         stopVoice();
       }
       return next;
@@ -478,20 +719,30 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
                 }
               }}
               maxLength={1000}
-              placeholder={listening ? "Listening… speak now" : "Ask for a hint…"}
+              placeholder={
+                listening
+                  ? "Listening… speak now"
+                  : transcribing
+                    ? "Turning your voice into text…"
+                    : "Ask for a hint…"
+              }
               className="max-h-24 min-h-11 flex-1 resize-none rounded-xl border border-white/12 bg-black/40 px-3 py-2.5 text-[14px] leading-5 text-white outline-none transition placeholder:text-white/35 focus:border-orange-300/60 focus:ring-2 focus:ring-orange-300/20"
             />
             <button
               type="button"
               onClick={toggleMic}
+              disabled={transcribing}
               aria-pressed={listening}
-              aria-label={listening ? "Stop listening" : "Ask by voice"}
-              title={micSupported ? (listening ? "Stop listening" : "Ask by voice (Hindi or English)") : "Voice input is not supported in this browser"}
+              aria-busy={transcribing}
+              aria-label={listening ? "Stop listening" : transcribing ? "Turning your voice into text" : "Ask by voice"}
+              title={micSupported ? (listening ? "Stop listening" : transcribing ? "Turning your voice into text" : "Ask by voice (Hindi or English)") : "Voice input is not supported in this browser"}
               className={cn(
-                "grid h-11 w-11 shrink-0 place-items-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300",
+                "grid h-11 w-11 shrink-0 place-items-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 disabled:cursor-not-allowed",
                 listening
                   ? "border-rose-300/60 bg-rose-400/20 text-rose-100"
-                  : "border-white/12 bg-white/[0.04] text-white/75 hover:border-orange-300/50 hover:text-white",
+                  : transcribing
+                    ? "border-orange-300/50 bg-orange-400/15 text-orange-100"
+                    : "border-white/12 bg-white/[0.04] text-white/75 hover:border-orange-300/50 hover:text-white",
                 !micSupported && "opacity-50",
               )}
             >
