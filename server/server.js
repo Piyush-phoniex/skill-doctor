@@ -328,6 +328,10 @@ async function googleCertKey(kid, forceRefresh) {
   return googleCerts.keys.get(kid) || null;
 }
 
+// Google Client ID for "Continue with Google". A Client ID is public, not a secret.
+const DEFAULT_GOOGLE_CLIENT_ID = "301203606661-nrqkuv9mvu4s67dm3lgurcrpr6fsaqo1.apps.googleusercontent.com";
+const googleClientId = () => process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
+
 async function verifyGoogleCredential(credential) {
   const failSignIn = (status, message) => httpError(status, message);
   const bad = () => failSignIn(401, "Google sign in did not work. Try again.");
@@ -357,7 +361,7 @@ async function verifyGoogleCredential(credential) {
   if (!jwk || !check(jwk)) throw bad();
 
   const issuerOk = payload.iss === "accounts.google.com" || payload.iss === "https://accounts.google.com";
-  if (!issuerOk || payload.aud !== process.env.GOOGLE_CLIENT_ID) throw bad();
+  if (!issuerOk || payload.aud !== googleClientId()) throw bad();
   if (!(Number(payload.exp) * 1000 > Date.now())) throw bad();
   if (payload.email_verified !== true && payload.email_verified !== "true") {
     throw failSignIn(400, "Your Google email is not verified.");
@@ -1019,13 +1023,10 @@ async function handle(req, res) {
   // ── Auth ──
   // ── Google sign in ──
   if (method === "GET" && path === "/api/auth/google/config") {
-    return json(res, 200, { clientId: process.env.GOOGLE_CLIENT_ID || null });
+    return json(res, 200, { clientId: googleClientId() });
   }
 
   if (method === "POST" && path === "/api/auth/google") {
-    if (!process.env.GOOGLE_CLIENT_ID) {
-      return fail(res, 503, "Google sign in is not set up yet. Use email and password.");
-    }
     if (authRateLimited(ip)) return fail(res, 429, "Too many tries. Wait a few minutes.");
     const body = await readJson(req);
     const profile = await verifyGoogleCredential(body.credential);

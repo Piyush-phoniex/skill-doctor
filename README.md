@@ -52,7 +52,7 @@ Useful settings (environment variables):
 | `NODE_ENV` | - | Set `production` on a server. Adds `Secure` to the login cookie and listens on all addresses. |
 | `INSECURE_COOKIE` | - | Set `1` to keep the cookie without `Secure` on a plain HTTP server. |
 | `GEMINI_API_KEY` | - | Key for Crazy Doctor, voice and new questions. |
-| `GOOGLE_CLIENT_ID` | - | Client ID for "Continue with Google". Without it, the button is hidden. |
+| `GOOGLE_CLIENT_ID` | site Client ID | Client ID for "Continue with Google". A Client ID is public, not a secret. |
 
 ### Turn on "Continue with Google"
 
@@ -60,7 +60,7 @@ Useful settings (environment variables):
 2. Application type: **Web application**.
 3. Under **Authorized JavaScript origins**, add your site URLs. For example `http://localhost:5173`, `http://127.0.0.1:5173` and `https://skill-doctor.onrender.com` (use your real site URL).
 4. Create the client and copy the **Client ID** (it ends with `.apps.googleusercontent.com`).
-5. Put it in `.env` as `GOOGLE_CLIENT_ID=...` for local use, and add it as an environment variable on Render.
+5. The site Client ID is already set in `server/server.js` (default) and `render.yaml`. To use a different client, put its ID in `.env` as `GOOGLE_CLIENT_ID=...` and set the same variable on Render.
 
 No client secret is needed. The server checks the Google token on every sign in. A Google account with the same email as an email account signs in to that same account, so that email account then needs "Continue with Google".
 
@@ -73,7 +73,7 @@ Crazy Doctor use `/api`. Static hosts alone (GitHub Pages) cannot run it.
 
 1. Push this folder to a GitHub repository (`.env`, `dist` and `server/data` stay out of git).
 2. In Render: **New → Blueprint** and pick the repository. Render reads `render.yaml`.
-3. When Render asks for `GEMINI_API_KEY`, paste your key. Do not put keys in `render.yaml`. If you use Google sign in, also set `GOOGLE_CLIENT_ID` (see above).
+3. When Render asks for `GEMINI_API_KEY`, paste your key. Do not put keys in `render.yaml`. `GOOGLE_CLIENT_ID` is already in `render.yaml` (see above).
 4. Deploy. The health check is `/api/health`. Open the service URL.
 
 Notes for Render:

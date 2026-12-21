@@ -16,5 +16,6 @@ services:
         value: production
       - key: GEMINI_API_KEY
         sync: false
+      # Public Client ID for "Continue with Google". Not a secret.
       - key: GOOGLE_CLIENT_ID
-        sync: false
+        value: "301203606661-nrqkuv9mvu4s67dm3lgurcrpr6fsaqo1.apps.googleusercontent.com"
