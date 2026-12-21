@@ -3,7 +3,7 @@ import { FibreBackground } from "@/components/FibreBackground";
 /** Fixed deep-black backdrop: a faint ember glow and flowing 3D orange strands. */
 export function OceanBackground() {
   return (
-    <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-black">
+    <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-svh overflow-hidden bg-black">
       {/* Faint warm glow behind the figure, right of centre */}
       <div className="absolute inset-0 bg-[radial-gradient(75%_65%_at_76%_42%,rgba(124,42,6,0.24)_0%,rgba(56,18,3,0.12)_38%,transparent_68%)]" />
 
@@ -14,7 +14,7 @@ export function OceanBackground() {
       <FibreBackground layer="back" className="ocean-fibres absolute inset-0 block h-full w-full" />
 
       {/* Dim the left side so the copy stays readable over the strands */}
-      <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.62)_0%,rgba(0,0,0,0.32)_30%,transparent_52%)]" />
+      <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.55)_0%,rgba(0,0,0,0.24)_28%,transparent_48%)]" />
 
       {/* Soft vignette to black at the bottom */}
       <div className="absolute inset-0 bg-[linear-gradient(180deg,transparent_0%,transparent_58%,rgba(0,0,0,0.55)_100%)]" />
