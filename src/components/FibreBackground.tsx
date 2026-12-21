@@ -67,7 +67,7 @@ vec3 pathPoint(float s, vec4 seed, float aspect) {
   vec3 p = root + dir * len * s;
 
   float freq = 4.2 + 4.6 * seed.z;
-  float amp = 0.07 + 0.16 * seed.w;
+  float amp = 0.085 + 0.19 * seed.w;
   float grow = smoothstep(0.0, 0.35, s) * (0.3 + 0.7 * s);
   float wave = sin(s * freq + seed.y * 6.283 - uTime * (0.32 + 0.42 * seed.w));
   float curl = sin(s * freq * 1.9 + seed.x * 9.0 - uTime * 0.55);
@@ -289,7 +289,7 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
     let y = rootY + dy * len * s;
     let z = rootZ + dz * len * s;
     const freq = 4.2 + 4.6 * seed[2];
-    const amp = 0.07 + 0.16 * seed[3];
+    const amp = 0.085 + 0.19 * seed[3];
     const grow = smooth(0, 0.35, s) * (0.3 + 0.7 * s);
     const wave = Math.sin(s * freq + seed[1] * 6.283 - time * (0.32 + 0.42 * seed[3]));
     const curl = Math.sin(s * freq * 1.9 + seed[0] * 9.0 - time * 0.55);
