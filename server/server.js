@@ -754,20 +754,13 @@ async function handleSpeech(body) {
   if (speechText.length < 1 || speechText.length > 1200) {
     throw httpError(400, "Send 1 to 1200 characters to speak.");
   }
-  // TTS models do not take a system instruction, so keep the note short and
-  // put the text to read after it. The spoken audio is the text only.
+  // Send only the answer text. No instruction text goes to the voice model,
+  // so the spoken audio is the answer only.
   const payload = {
     contents: [
       {
         role: "user",
-        parts: [
-          {
-            text:
-              "Read the text below aloud exactly as written, in the language it is written in. " +
-              "Do not add any word before or after the text.\n\n" +
-              speechText,
-          },
-        ],
+        parts: [{ text: speechText }],
       },
     ],
     generationConfig: {
@@ -802,20 +795,19 @@ async function handleSpeechToText(body) {
   const mime = typeof body.mime === "string" && body.mime ? body.mime.slice(0, 80) : "audio/wav";
   if (!base64) throw httpError(400, "Send the recorded audio to listen to.");
   if (base64.length > 1_900_000) throw httpError(413, "The recording is too long. Speak for a shorter time.");
+  // The instruction goes in the system part and only the audio is in the
+  // user part. The transcript is the spoken words only.
   const payload = {
-    contents: [
-      {
-        role: "user",
-        parts: [
-          { inlineData: { mimeType: mime, data: base64 } },
-          {
-            text:
-              "Transcribe the speech in this audio exactly as spoken. The speaker may use English, Hindi or a mix. " +
-              "Return only the transcript text. No quotes, no notes.",
-          },
-        ],
-      },
-    ],
+    systemInstruction: {
+      parts: [
+        {
+          text:
+            "Transcribe the speech in the audio exactly as spoken. The speaker may use English, Hindi or a mix. " +
+            "Return only the transcript text. No quotes, no notes.",
+        },
+      ],
+    },
+    contents: [{ role: "user", parts: [{ inlineData: { mimeType: mime, data: base64 } }] }],
     generationConfig: { temperature: 0, thinkingConfig: { thinkingLevel: "low" } },
   };
   // A backup model keeps the mic working when one model is busy or out of quota.
