@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-type RevealVariant = "up" | "left" | "right" | "zoom";
+type RevealVariant = "up" | "left" | "right" | "zoom" | "pop";
 
 interface RevealProps {
   children: ReactNode;

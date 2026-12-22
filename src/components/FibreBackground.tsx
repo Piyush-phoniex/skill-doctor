@@ -396,9 +396,14 @@ function startFibre2D(canvas: HTMLCanvasElement, front: boolean) {
   let raf = 0;
   let running = false;
   let lastTime = 12;
+  let prevNow = 0;
 
   const loop = (now: number) => {
-    lastTime = now / 1000;
+    // Step the clock by a capped delta, so a slow frame makes a small move
+    // instead of a jump. The strands glide at a steady speed.
+    const dt = prevNow ? Math.min(0.05, Math.max(0, (now - prevNow) / 1000)) : 0;
+    prevNow = now;
+    lastTime += dt;
     render(lastTime);
     raf = requestAnimationFrame(loop);
   };
@@ -591,10 +596,14 @@ export function FibreBackground({
     let running = false;
     // Still frame for reduced motion: the same pose on both layers.
     let lastTime = 12;
+    let prevNow = 0;
 
     const loop = (now: number) => {
-      // Shared clock, so the back and front layers stay in step.
-      lastTime = now / 1000;
+      // Shared clock, so the back and front layers stay in step. Step it by a
+      // capped delta, so a slow frame makes a small move instead of a jump.
+      const dt = prevNow ? Math.min(0.05, Math.max(0, (now - prevNow) / 1000)) : 0;
+      prevNow = now;
+      lastTime += dt;
       render(lastTime);
       raf = requestAnimationFrame(loop);
     };

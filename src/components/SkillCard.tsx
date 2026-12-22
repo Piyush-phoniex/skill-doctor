@@ -22,14 +22,14 @@ export function SkillCard({ skill, selected, onToggle }: SkillCardProps) {
       onClick={() => onToggle(skill.id)}
       style={{ "--accent": skill.accent, "--accent2": skill.accent2 } as CSSProperties}
       className={cn(
-        "group flex h-full w-full flex-col rounded-[20px] border p-2 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 focus-visible:ring-offset-2 focus-visible:ring-offset-black motion-reduce:transition-none",
+        "group flex h-full w-full flex-col rounded-[20px] border p-2 text-left transition-[transform,border-color,background-color,box-shadow] duration-300 ease-out hover:-translate-y-1 hover:shadow-[0_22px_54px_-26px_rgba(255,138,42,0.45)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 focus-visible:ring-offset-2 focus-visible:ring-offset-black motion-reduce:transition-none",
         selected
-          ? "border-orange-300/80 bg-orange-400/[0.06] shadow-[0_18px_50px_-24px_rgba(255,138,42,0.55)]"
-          : "border-white/10 bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.05]",
+          ? "card-pop border-orange-300/80 bg-orange-400/[0.06] shadow-[0_18px_50px_-24px_rgba(255,138,42,0.55)]"
+          : "border-white/10 bg-white/[0.03] hover:border-orange-200/35 hover:bg-white/[0.05]",
       )}
     >
       {/* Lit panel: the brightest part of the tile, with the app icon and code. */}
-      <span className="lit-panel relative flex h-[148px] items-center gap-4 overflow-hidden rounded-[12px] p-4 sm:h-[156px] sm:p-5">
+      <span className="lit-panel sheen relative flex h-[148px] items-center gap-4 overflow-hidden rounded-[12px] p-4 sm:h-[156px] sm:p-5">
         <SkillIcon
           id={skill.id}
           className="h-16 w-16 drop-shadow-[0_10px_18px_rgba(4,10,20,0.45)] sm:h-[76px] sm:w-[76px]"

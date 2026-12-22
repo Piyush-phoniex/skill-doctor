@@ -381,8 +381,8 @@ function App() {
               {SKILLS.map((skill, index) => (
                 <Reveal
                   key={skill.id}
-                  variant={(["left", "right", "up", "zoom", "up"] as const)[index] ?? "up"}
-                  delay={index * 70}
+                  variant="pop"
+                  delay={index * 90}
                   className={cn(
                     "w-full md:w-[calc(50%-12px)]",
                     index >= 2 && "xl:w-[calc(33.333%-16px)]",
