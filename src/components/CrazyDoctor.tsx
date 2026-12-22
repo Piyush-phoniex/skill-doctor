@@ -242,6 +242,7 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
   const [transcribing, setTranscribing] = useState(false);
   const [speaking, setSpeaking] = useState<"idle" | "loading" | "playing">("idle");
   const [micSupported, setMicSupported] = useState(false);
+  const [voiceLeft, setVoiceLeft] = useState<number | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -260,6 +261,9 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
     setMicSupported(
       Boolean(getSpeechRecognition()) || Boolean(navigator.mediaDevices?.getUserMedia),
     );
+    void api.voiceUsage()
+      .then((data) => setVoiceLeft(data.remaining))
+      .catch(() => undefined);
     return () => {
       const session = micRef.current;
       micRef.current = null;
@@ -389,9 +393,11 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
     setTranscribing(true);
     setError("");
     try {
-      const { text: heard } = await api.stt(audio, mime);
+      const { text: heard, remaining } = await api.stt(audio, mime);
+      if (typeof remaining === "number") setVoiceLeft(remaining);
       await send(heard);
     } catch (err) {
+      if (err instanceof Error && /voice requests for today/.test(err.message)) setVoiceLeft(0);
       setError(
         err instanceof Error ? err.message : "I could not hear your voice. Tap the mic and try again.",
       );
@@ -495,6 +501,10 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
 
   const toggleMic = () => {
     if (transcribingRef.current) return;
+    if (!listening && voiceLeft === 0) {
+      setError("You have used all 3 voice requests for today. Try again tomorrow.");
+      return;
+    }
     if (listening) {
       void finishMic();
       return;
@@ -731,7 +741,7 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
             <button
               type="button"
               onClick={toggleMic}
-              disabled={transcribing}
+              disabled={transcribing || voiceLeft === 0}
               aria-pressed={listening}
               aria-busy={transcribing}
               aria-label={listening ? "Stop listening" : transcribing ? "Turning your voice into text" : "Ask by voice"}
@@ -766,6 +776,11 @@ export function CrazyDoctor({ context, openSignal = 0 }: CrazyDoctorProps) {
             Crazy Doctor gives hints only. For the full answer, open the Solution page. It ends your
             rank for that question.
           </p>
+          {voiceLeft !== null ? (
+            <p className="mt-1 text-[11px] leading-4 text-white/40">
+              Voice requests left today: {voiceLeft} of 3
+            </p>
+          ) : null}
         </form>
       </section>
 

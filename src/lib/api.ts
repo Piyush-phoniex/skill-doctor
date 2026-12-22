@@ -112,7 +112,11 @@ export const api = {
   tts: (text: string) =>
     request<{ audio: string; mime: string }>("/api/tts", { method: "POST", body: { text } }),
   stt: (audio: string, mime: string) =>
-    request<{ text: string }>("/api/stt", { method: "POST", body: { audio, mime } }),
+    request<{ text: string; limit: number; remaining: number }>("/api/stt", {
+      method: "POST",
+      body: { audio, mime },
+    }),
+  voiceUsage: () => request<{ limit: number; used: number; remaining: number }>("/api/voice/usage"),
   generateQuestion: (input: { skill: SkillId; level: number; avoid: string[] }) =>
     request<{ question: Problem }>("/api/questions/generate", { method: "POST", body: input }),
 
