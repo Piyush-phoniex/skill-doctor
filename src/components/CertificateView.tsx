@@ -112,10 +112,10 @@ function descriptionFor(skill: SkillId, level: number) {
 const ORANGE = "#ff8a1e";
 
 /**
- * Square certificate in the mockup design: black sheet, orange fibres, dotted
+ * 16:9 certificate in the mockup design: black sheet, orange fibres, dotted
  * head, baked signature and seal, and text that comes from the learner's
- * results. Every size is in container units (cqw), based on a 1024 square, so
- * the layout stays the same at every width.
+ * results. Every size is in container units (cqw), based on the sheet width,
+ * so the layout stays the same at every width.
  */
 export function CertificateView({
   name,
@@ -140,7 +140,7 @@ export function CertificateView({
   return (
     <article
       className={cn(
-        "certificate-sheet @container relative isolate mx-auto aspect-square w-full max-w-[720px] overflow-hidden rounded-[18px] border border-orange-400/25 bg-black font-sans text-white shadow-[0_36px_90px_-36px_rgba(255,120,30,0.45)]",
+        "certificate-sheet @container relative isolate mx-auto aspect-video w-full max-w-[1120px] overflow-hidden rounded-[18px] border border-orange-400/25 bg-black font-sans text-white shadow-[0_36px_90px_-36px_rgba(255,120,30,0.45)]",
         className,
       )}
     >
@@ -156,27 +156,27 @@ export function CertificateView({
         }}
       />
 
-      <div className="relative flex h-full flex-col p-[4.3cqw]">
+      <div className="relative flex h-full flex-col px-[4.2cqw] py-[3.2cqw]">
         <header className="flex items-start justify-between gap-[3cqw]">
-          <span className="flex items-center gap-[1.6cqw]">
-            <SkillDoctorLogo className="h-[5.5cqw] w-[5.5cqw]" />
-            <span className="text-[2.93cqw] font-bold leading-none tracking-[-0.02em]">
+          <span className="flex items-center gap-[1.4cqw]">
+            <SkillDoctorLogo className="h-[4.6cqw] w-[4.6cqw]" />
+            <span className="text-[2.5cqw] font-bold leading-none tracking-[-0.02em]">
               Skill Doctor
             </span>
           </span>
-          <div className="flex flex-col items-end gap-[0.8cqw] pt-[0.4cqw]">
-            <p className="whitespace-nowrap text-[1.86cqw] font-medium uppercase leading-none tracking-[0.22em] text-white/80">
+          <div className="flex flex-col items-end gap-[0.7cqw] pt-[0.3cqw]">
+            <p className="whitespace-nowrap text-[1.65cqw] font-medium uppercase leading-none tracking-[0.22em] text-white/80">
               Skills <span style={{ color: ORANGE }}>•</span> Growth{" "}
               <span style={{ color: ORANGE }}>•</span> Opportunity
             </p>
-            <p className="whitespace-nowrap text-[1.37cqw] font-medium leading-none tracking-[0.06em] text-amber-200/75">
-              Practice certificate · Unverified
+            <p className="whitespace-nowrap text-[1.5cqw] font-semibold uppercase leading-none tracking-[0.14em] text-green-400">
+              Verified
             </p>
           </div>
         </header>
 
-        <div className="mt-[5.3cqw] max-w-[58cqw]">
-          <h2 className="text-[7.23cqw] font-extrabold leading-[0.93] tracking-[-0.035em]">
+        <div className="mt-[2cqw] max-w-[60cqw]">
+          <h2 className="text-[4.8cqw] font-extrabold leading-[0.95] tracking-[-0.035em]">
             Certificate of
             <br />
             <span className="bg-gradient-to-r from-[#ff8a1e] via-[#ff7a1a] to-[#ff9a2e] bg-clip-text text-transparent">
@@ -184,54 +184,54 @@ export function CertificateView({
             </span>
           </h2>
 
-          <p className="mt-[2.7cqw] text-[2.54cqw] leading-[1.25] text-white/85">
+          <p className="mt-[1.3cqw] text-[1.9cqw] leading-[1.25] text-white/85">
             This is to certify that
           </p>
-          <p className="mt-[0.5cqw] line-clamp-2 break-words text-[5.66cqw] font-extrabold italic leading-[1.06] tracking-[-0.02em]">
+          <p className="mt-[0.3cqw] line-clamp-2 break-words text-[4.1cqw] font-extrabold italic leading-[1.05] tracking-[-0.02em]">
             {name}
           </p>
           <div
             aria-hidden
-            className="mt-[1cqw] h-[0.3cqw] w-[49cqw] bg-gradient-to-r from-[#ff8a1e] via-[#ff8a1e]/75 to-transparent shadow-[0_0_1.4cqw_rgba(255,138,30,0.55)]"
+            className="mt-[0.7cqw] h-[0.25cqw] w-[46cqw] bg-gradient-to-r from-[#ff8a1e] via-[#ff8a1e]/75 to-transparent shadow-[0_0_1.4cqw_rgba(255,138,30,0.55)]"
           />
 
-          <p className="mt-[2.5cqw] whitespace-nowrap text-[2.14cqw] leading-[1.3] text-white/85">
+          <p className="mt-[1.2cqw] whitespace-nowrap text-[1.75cqw] leading-[1.3] text-white/85">
             has successfully completed the Skill Doctor assessment for
           </p>
-          <div className="mt-[1.8cqw] flex items-center gap-[1.9cqw]">
-            <SkillIcon id={top.skill} className="h-[5.4cqw] w-[5.4cqw] shrink-0" />
-            <p className="text-[3.6cqw] font-bold leading-[1.1] tracking-[-0.02em]">
+          <div className="mt-[0.9cqw] flex items-center gap-[1.5cqw]">
+            <SkillIcon id={top.skill} className="h-[4cqw] w-[4cqw] shrink-0" />
+            <p className="text-[2.75cqw] font-bold leading-[1.1] tracking-[-0.02em]">
               {top.label} in <span style={{ color: ORANGE }}>{topName}</span>
             </p>
           </div>
-          <p className="mt-[2cqw] max-w-[50cqw] text-[2.15cqw] leading-[1.35] text-white/85">
+          <p className="mt-[0.8cqw] max-w-[56cqw] text-[1.65cqw] leading-[1.35] text-white/85">
             {descriptionFor(top.skill, top.level)}
           </p>
         </div>
 
-        <div className="mb-[11.9cqw] mt-auto flex items-stretch gap-[1.5cqw]">
-          <div className="border-l-[0.24cqw] border-[#ff8a1e] pl-[1.2cqw]">
-            <p className="whitespace-nowrap text-[1.55cqw] leading-[1.3] text-white/70">
+        <div className="mt-[1.2cqw] flex items-stretch gap-[1.4cqw]">
+          <div className="border-l-[0.2cqw] border-[#ff8a1e] pl-[1cqw]">
+            <p className="whitespace-nowrap text-[1.3cqw] leading-[1.3] text-white/70">
               Issued On
             </p>
-            <p className="mt-[0.4cqw] whitespace-nowrap text-[1.85cqw] font-medium leading-[1.3]">
+            <p className="mt-[0.3cqw] whitespace-nowrap text-[1.6cqw] font-medium leading-[1.3]">
               {date}
             </p>
           </div>
-          <div className="border-l-[0.24cqw] border-[#ff8a1e] pl-[1.2cqw]">
-            <p className="whitespace-nowrap text-[1.55cqw] leading-[1.3] text-white/70">
+          <div className="border-l-[0.2cqw] border-[#ff8a1e] pl-[1cqw]">
+            <p className="whitespace-nowrap text-[1.3cqw] leading-[1.3] text-white/70">
               Certificate ID
             </p>
-            <p className="mt-[0.4cqw] whitespace-nowrap font-mono text-[1.48cqw] font-medium leading-[1.3] tracking-[-0.02em]">
+            <p className="mt-[0.3cqw] whitespace-nowrap font-mono text-[1.4cqw] font-medium leading-[1.3] tracking-[-0.02em]">
               {id}
             </p>
           </div>
-          <div className="border-l-[0.24cqw] border-[#ff8a1e] pl-[1.2cqw]">
-            <p className="whitespace-nowrap text-[1.55cqw] leading-[1.3] text-white/70">
+          <div className="border-l-[0.2cqw] border-[#ff8a1e] pl-[1cqw]">
+            <p className="whitespace-nowrap text-[1.3cqw] leading-[1.3] text-white/70">
               Proficiency Level
             </p>
             <p
-              className="mt-[0.4cqw] whitespace-nowrap text-[1.85cqw] font-bold leading-[1.3]"
+              className="mt-[0.3cqw] whitespace-nowrap text-[1.6cqw] font-bold leading-[1.3]"
               style={{ color: ORANGE }}
             >
               {top.label}
@@ -240,8 +240,8 @@ export function CertificateView({
         </div>
       </div>
 
-      <div className="absolute bottom-[4.4cqw] left-[4.3cqw] flex w-[78cqw] items-center gap-[2.2cqw]">
-        <p className="whitespace-nowrap text-[1.66cqw] font-medium uppercase leading-none tracking-[0.24em] text-white/85">
+      <div className="absolute bottom-[2.8cqw] left-[4.2cqw] flex w-[78cqw] items-center gap-[1.8cqw]">
+        <p className="whitespace-nowrap text-[1.3cqw] font-medium uppercase leading-none tracking-[0.24em] text-white/85">
           Learn <span style={{ color: ORANGE }}>•</span> Practice{" "}
           <span style={{ color: ORANGE }}>•</span> Excel
         </p>

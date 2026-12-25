@@ -1,7 +1,7 @@
 # Skill Doctor
 
 Prove what you know. Pick a skill, solve one real problem per level, and get a
-practice certificate for your resume.
+certificate for your resume.
 
 - **Skills:** Python, JavaScript, HTML & CSS, DSA (in JavaScript) and SQL.
 - **Problems:** 5 levels for each skill, 25 built-in hands-on problems. No multiple choice.
@@ -9,8 +9,8 @@ practice certificate for your resume.
   Pyodide, SQL with sql.js, HTML & CSS in a sandboxed frame.
 - **Levels:** 1 Novice, 2 Learner, 3 Intermediate, 4 Proficient, 5 Expert.
   Timers: 10, 15, 25, 35 and 50 minutes. Pass a level to open the next one.
-- **Certificate:** best clean pass for each skill. Version 1 shows
-  "Practice certificate (unverified)". QR and verify link say "Coming soon".
+- **Certificate:** 16:9 certificate for the best clean pass in each skill.
+  It shows "Verified" in green.
 - **Crazy Doctor:** an AI study helper. It gives hints in English and Hindi, speaks
   answers aloud and can write a new question for a level. It needs a Gemini API key.
 

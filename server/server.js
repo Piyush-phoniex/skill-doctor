@@ -487,7 +487,7 @@ function parseJsonObject(raw) {
 const SITE_FACTS = `ABOUT SKILL DOCTOR (the only facts you may use about the site):
 - Skill Doctor is a website that tests real, hands-on skills in 5 subjects: Python, JavaScript, HTML & CSS, DSA (data structures and algorithms) and SQL.
 - Each subject has 5 levels: 1 Novice, 2 Learner, 3 Intermediate, 4 Proficient, 5 Expert. Each level gives one hands-on problem with automated tests that run in the learner's browser. There is no multiple choice.
-- A learner passes a level when every test passes. Signing in saves results and builds a practice certificate. The certificate is a practice certificate and it is unverified.
+- A learner passes a level when every test passes. Signing in saves results and builds a certificate. The certificate shows a green "Verified" label.
 - A learner can ask for a new question for the same subject and level. Each new question is made for that level by Skill Doctor.
 - Every problem has a Solution page. If a learner opens the solution, the test on that question is over: the question no longer counts for a rank or for the certificate. The learner can still ask for a new question.
 - Do not invent prices, phone numbers, partnerships, links, or features that are not in this list. If you do not know something about the site, say that you do not know.`;

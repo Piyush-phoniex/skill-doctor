@@ -7,7 +7,7 @@ const SAMPLE_ENTRIES: CertificateEntryView[] = [
 
 /**
  * A sample of the certificate the tests produce. It uses the same certificate
- * design with sample data, marked as practice and unverified.
+ * design with sample data.
  */
 export function CertificateCard() {
   return (

@@ -392,7 +392,7 @@ export function SupportScreen({ user, onHome }: SupportScreenProps) {
 
         <p className="mt-8 max-w-[70ch] text-sm leading-6 text-white/50">
           Skill Doctor is a practice platform. We can help with accounts, tests and certificates,
-          but we cannot recover deleted work or verify a practice certificate.
+          but we cannot recover deleted work.
         </p>
       </main>
     </div>

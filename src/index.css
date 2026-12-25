@@ -339,6 +339,7 @@ body {
   }
 
   .certificate-sheet {
+    max-width: none !important;
     break-inside: avoid;
   }
 }

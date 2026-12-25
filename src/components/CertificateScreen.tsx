@@ -13,9 +13,9 @@ interface CertificateScreenProps {
 const GHOST_BTN = "btn-ghost h-11 px-4 text-sm";
 
 /**
- * The learner's practice certificate. The server returns the best clean passed
+ * The learner's certificate. The server returns the best clean passed
  * level for each skill. The certificate is built from those results each time
- * it opens, and it is always marked as practice and unverified.
+ * it opens.
  */
 export function CertificateScreen({ user, onSignIn, onHome, onBack }: CertificateScreenProps) {
   const [entries, setEntries] = useState<CertificateEntry[] | null>(null);
@@ -136,10 +136,6 @@ export function CertificateScreen({ user, onSignIn, onHome, onBack }: Certificat
           </>
         )}
 
-        <p className="no-print mt-5 max-w-[70ch] text-sm leading-6 text-white/55">
-          This is a practice certificate. Version 1 runs in the browser only, so the certificate is
-          for practice and is not proof of skill.
-        </p>
       </main>
     </div>
   );

@@ -24,8 +24,8 @@ const BEATS: Beat[] = [
   {
     eyebrow: "03 · Get a certificate",
     title: "Proof of what you can do.",
-    text: "Your best passed level in each skill goes on a practice certificate. Download it and add it to your resume.",
-    note: "Practice certificate (unverified). Version 1 runs only in your browser, so the certificate is for practice, not proof.",
+    text: "Your best passed level in each skill goes on a certificate. Download it and add it to your resume.",
+    note: "Progress and certificates save in your browser. Sign in to keep them on your account.",
   },
 ];
 
@@ -252,7 +252,7 @@ export function ScrollStory() {
             How it works
           </h2>
           <p className="mt-4 max-w-[46ch] text-base leading-6 text-white/65 sm:text-lg sm:leading-7">
-            Three steps from a blank editor to a practice certificate.
+            Three steps from a blank editor to a certificate.
           </p>
 
           <div className="mt-8 grid gap-6 lg:grid-cols-3">
@@ -276,17 +276,15 @@ export function ScrollStory() {
             style={PANEL_STYLE}
             className="lit-panel mt-6 rounded-[20px] border border-white/10 p-4 sm:p-8"
           >
-            <div className="mx-auto w-full max-w-[420px]">
+            <div className="mx-auto w-full max-w-[560px]">
               <CertificateCard />
             </div>
           </div>
 
           <p className="mt-6 max-w-[60ch] text-sm leading-6 text-white/60">
-            <span className="font-medium text-amber-100/90">
-              Practice certificate (unverified).
-            </span>{" "}
-            Version 1 runs only in your browser. Progress and certificates are saved in this
-            browser only, so the certificate is for practice, not proof.
+            <span className="font-medium text-amber-100/90">Sample certificate.</span>{" "}
+            Progress and certificates are saved in this browser only when you are not signed
+            in.
           </p>
         </div>
       </section>
@@ -467,7 +465,7 @@ export function ScrollStory() {
             <div
               ref={certRef}
               style={{ transform: "translateX(-50%)" }}
-              className="absolute left-1/2 top-[7%] w-[min(88vw,400px)] origin-top will-change-transform lg:left-[68%] lg:top-[12%]"
+              className="absolute left-1/2 top-[10%] w-[min(88vw,520px)] origin-top will-change-transform lg:left-[68%] lg:top-[18%]"
             >
               <CertificateCard />
             </div>

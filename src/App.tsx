@@ -283,7 +283,7 @@ function App() {
                 style={{ animationDelay: "160ms" }}
               >
                 Pick your skills. Solve one real problem per level, from Level 1 (Novice) to
-                Level 5 (Expert). Get a practice certificate for your resume.
+                Level 5 (Expert). Get a certificate for your resume.
               </p>
 
               <div
