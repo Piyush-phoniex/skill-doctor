@@ -339,7 +339,8 @@ body {
   }
 
   .certificate-sheet {
-    max-width: none !important;
+    width: 245mm !important;
+    max-width: 100% !important;
     break-inside: avoid;
   }
 }
