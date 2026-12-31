@@ -53,6 +53,7 @@ Useful settings (environment variables):
 | `INSECURE_COOKIE` | - | Set `1` to keep the cookie without `Secure` on a plain HTTP server. |
 | `GEMINI_API_KEY` | - | Key for Crazy Doctor, voice and new questions. |
 | `GOOGLE_CLIENT_ID` | site Client ID | Client ID for "Continue with Google". A Client ID is public, not a secret. |
+| `VISITS_KEY` | made once and saved in the database | Key for the visits page at `/visits?key=...`. Set your own to keep the link the same. |
 
 ### Turn on "Continue with Google"
 
@@ -81,6 +82,10 @@ Notes for Render:
 - The free plan has a short-lived disk. Accounts and results can reset when the
   service restarts or redeploys. Add a paid disk and point the database to it
   (or move to a hosted database) if data must last.
+- Each page open is saved in the `visits` table and written to the log as a
+  `[visit]` line. To read recent visits, open `/visits?key=<key>`. The start log
+  prints the full link. The key is `VISITS_KEY` if set, or a random key saved in
+  the database on first start.
 - The server needs Node 22.5 or newer for `node:sqlite`. `render.yaml` sets Node 24.
 - Python runs in the browser (Pyodide from a CDN). The first Python run needs internet.
 

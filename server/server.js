@@ -131,6 +131,20 @@ db.exec(`
     count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_key, day)
   );
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS visits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ip TEXT NOT NULL,
+    path TEXT NOT NULL,
+    referer TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT '',
+    user_email TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_visits_created ON visits(created_at);
 `);
 
 // Small migrations for databases made by an older version.
@@ -185,6 +199,22 @@ const q = {
   voiceUsageGet: db.prepare("SELECT count FROM voice_usage WHERE user_key = ? AND day = ?"),
   voiceUsageInc: db.prepare(
     "INSERT INTO voice_usage (user_key, day, count) VALUES (?, ?, 1) ON CONFLICT(user_key, day) DO UPDATE SET count = count + 1",
+  ),
+  getSetting: db.prepare("SELECT value FROM settings WHERE key = ?"),
+  setSetting: db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)"),
+  insertVisit: db.prepare(
+    "INSERT INTO visits (ip, path, referer, user_agent, user_email, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ),
+  recentVisits: db.prepare(
+    "SELECT ip, path, referer, user_agent, user_email, created_at FROM visits ORDER BY id DESC LIMIT ?",
+  ),
+  visitTotals: db.prepare(
+    `SELECT COUNT(*) AS total,
+            COALESCE(SUM(created_at >= ?), 0) AS today,
+            COALESCE(SUM(created_at >= ?), 0) AS week,
+            COUNT(DISTINCT CASE WHEN created_at >= ? THEN ip END) AS today_ips,
+            COUNT(DISTINCT CASE WHEN created_at >= ? THEN ip END) AS week_ips
+     FROM visits`,
   ),
 };
 
@@ -1130,6 +1160,163 @@ function sendFile(req, res, filePath, cacheControl) {
   res.end(req.method === "HEAD" ? undefined : data);
 }
 
+// One line for each page open. It goes to the log and to the visits table.
+function logVisit(req, path) {
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const ip = forwarded || req.socket.remoteAddress || "-";
+  const clean = (value, max) => String(value || "-").replace(/[\r\n]+/g, " ").slice(0, max);
+  const ua = clean(req.headers["user-agent"], 160);
+  const ref = clean(req.headers.referer, 120);
+  const cleanIp = clean(ip, 60);
+  const cleanPath = clean(path, 200);
+  console.log(`[visit] ${new Date().toISOString()} ${cleanPath} from ${cleanIp} ref=${ref} ua=${ua}`);
+  let email = "";
+  try {
+    email = currentSession(req)?.user?.email || "";
+  } catch {
+    email = "";
+  }
+  try {
+    q.insertVisit.run(cleanIp, cleanPath, ref === "-" ? "" : ref, ua === "-" ? "" : ua, email, new Date().toISOString());
+  } catch (error) {
+    console.error("Visit not saved:", error.message);
+  }
+}
+
+// ── Visits page (/visits?key=...) ───────────────────────────────────────────
+// The key comes from VISITS_KEY in the env. Without it, one random key is
+// made once and kept in the database. The start log shows the full link.
+function visitsKey() {
+  if (process.env.VISITS_KEY) return process.env.VISITS_KEY;
+  const row = q.getSetting.get("visits_key");
+  if (row) return row.value;
+  const value = randomBytes(12).toString("hex");
+  q.setSetting.run("visits_key", value);
+  return value;
+}
+
+function keyMatches(given, expected) {
+  const a = createHash("sha256").update(String(given)).digest();
+  const b = createHash("sha256").update(String(expected)).digest();
+  return timingSafeEqual(a, b);
+}
+
+const esc = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// India time is UTC+5:30 all year, with no daylight saving.
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+function istStartIso(daysBack = 0) {
+  const nowIst = new Date(Date.now() + IST_OFFSET_MS);
+  const start = Date.UTC(nowIst.getUTCFullYear(), nowIst.getUTCMonth(), nowIst.getUTCDate()) - IST_OFFSET_MS;
+  return new Date(start - daysBack * 24 * 60 * 60 * 1000).toISOString();
+}
+
+const IST_TIME = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "2-digit",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+function shortUa(ua) {
+  const text = String(ua || "");
+  if (!text) return "-";
+  if (/bot|crawl|spider/i.test(text)) return "Bot";
+  let browser = "Browser";
+  if (/Edg\//.test(text)) browser = "Edge";
+  else if (/OPR\//.test(text)) browser = "Opera";
+  else if (/Firefox\//.test(text)) browser = "Firefox";
+  else if (/Chrome\//.test(text) && !/Chromium/.test(text)) browser = "Chrome";
+  else if (/Safari\//.test(text)) browser = "Safari";
+  else if (/curl\//.test(text)) browser = "curl";
+  let device = "";
+  if (/iPhone|iPad|iPod/.test(text)) device = " · iPhone/iPad";
+  else if (/Android/.test(text)) device = " · Android";
+  else if (/Windows/.test(text)) device = " · Windows";
+  else if (/Mac OS X|Macintosh/.test(text)) device = " · Mac";
+  else if (/Linux/.test(text)) device = " · Linux";
+  return browser + device;
+}
+
+const VISITS_PAGE_STYLE = `
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f6f4ef;color:#1f1a17;margin:0;padding:24px}
+  main{max-width:1100px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 4px}
+  .muted{color:#6b625a;font-size:13px}
+  .cards{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0 24px}
+  .card{background:#fff;border:1px solid #e7e1d8;border-radius:10px;padding:12px 16px;min-width:130px}
+  .card small{display:block;color:#6b625a;font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+  .card b{font-size:22px}
+  .wrap{overflow-x:auto;background:#fff;border:1px solid #e7e1d8;border-radius:10px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #eee8df;vertical-align:top}
+  tr:last-child td{border-bottom:0}
+  th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#6b625a;white-space:nowrap}
+  td.mono{font-variant-numeric:tabular-nums;white-space:nowrap}
+  form{background:#fff;border:1px solid #e7e1d8;border-radius:10px;padding:16px;max-width:420px}
+  input{font:inherit;padding:8px 10px;border:1px solid #cfc6bb;border-radius:8px;width:100%;margin:8px 0 12px}
+  button{font:inherit;font-weight:600;padding:8px 16px;border:0;border-radius:8px;background:#e2661c;color:#fff;cursor:pointer}
+`;
+
+function serveVisits(req, res, url) {
+  const given = url.searchParams.get("key") || "";
+  if (!given || !keyMatches(given, visitsKey())) {
+    const body = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Visits · Skill Doctor</title><style>${VISITS_PAGE_STYLE}</style></head>
+<body><main><h1>Visits</h1><p class="muted">Enter the visits key to see recent page opens.</p>
+<form method="get" action="/visits"><label for="key">Key</label><input id="key" name="key" type="password" autocomplete="off" required><button type="submit">Show visits</button></form>
+</main></body></html>`;
+    res.writeHead(401, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Length": Buffer.byteLength(body),
+      "Cache-Control": "no-store",
+      ...BASE_HEADERS,
+    });
+    res.end(req.method === "HEAD" ? undefined : body);
+    return;
+  }
+
+  const today = istStartIso(0);
+  const week = istStartIso(6);
+  const stats = q.visitTotals.get(today, week, today, week);
+  const rows = q.recentVisits.all(300);
+
+  const tableRows = rows
+    .map((row) => {
+      const when = IST_TIME.format(new Date(row.created_at));
+      const who = row.user_email ? esc(row.user_email) : '<span class="muted">Guest</span>';
+      const ref = row.referer ? esc(row.referer) : "-";
+      return `<tr><td class="mono">${esc(when)}</td><td>${esc(row.path)}</td><td>${who}</td><td class="mono">${esc(row.ip)}</td><td>${ref}</td><td title="${esc(row.user_agent)}">${esc(shortUa(row.user_agent))}</td></tr>`;
+    })
+    .join("\n");
+
+  const body = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Visits · Skill Doctor</title><style>${VISITS_PAGE_STYLE}</style></head>
+<body><main>
+<h1>Visits</h1><p class="muted">Page opens saved in the database. Times are India time (IST). The last 300 opens are shown.</p>
+<div class="cards">
+<div class="card"><small>Total opens</small><b>${Number(stats.total) || 0}</b></div>
+<div class="card"><small>Today</small><b>${Number(stats.today) || 0}</b></div>
+<div class="card"><small>Last 7 days</small><b>${Number(stats.week) || 0}</b></div>
+<div class="card"><small>Visitors today</small><b>${Number(stats.today_ips) || 0}</b></div>
+<div class="card"><small>Visitors, 7 days</small><b>${Number(stats.week_ips) || 0}</b></div>
+</div>
+<div class="wrap"><table><thead><tr><th>Time (IST)</th><th>Page</th><th>Who</th><th>IP</th><th>Came from</th><th>Browser</th></tr></thead>
+<tbody>${tableRows || `<tr><td colspan="6" class="muted">No visits saved yet.</td></tr>`}</tbody></table></div>
+</main></body></html>`;
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex",
+    ...BASE_HEADERS,
+  });
+  res.end(req.method === "HEAD" ? undefined : body);
+}
+
 function serveStatic(req, res, path) {
   const method = req.method || "GET";
   if (method !== "GET" && method !== "HEAD") return fail(res, 405, "Method not allowed.");
@@ -1155,10 +1342,12 @@ function serveStatic(req, res, path) {
   }
   if (isFile) {
     const hashed = target.startsWith(join(DIST, "assets") + sep);
+    if (target === indexFile && method === "GET") logVisit(req, decoded);
     return sendFile(req, res, target, hashed ? "public, max-age=31536000, immutable" : "no-cache");
   }
   // A missing file with an extension is a real 404. Other paths get the page.
   if (extname(decoded)) return fail(res, 404, "Not found.");
+  if (method === "GET") logVisit(req, decoded);
   return sendFile(req, res, indexFile, "no-cache");
 }
 
@@ -1166,6 +1355,7 @@ function serveStatic(req, res, path) {
 async function handle(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const path = url.pathname;
+  if ((req.method === "GET" || req.method === "HEAD") && path === "/visits") return serveVisits(req, res, url);
   if (!path.startsWith("/api/")) return serveStatic(req, res, path);
   const method = req.method || "GET";
   // On a hosted server (Render) a proxy sits in front, so the socket address
@@ -1447,4 +1637,5 @@ const server = createServer((req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Skill Doctor API on http://${HOST}:${PORT} (AI: ${process.env.GEMINI_API_KEY ? "on" : "off"})`);
+  console.log(`Visits page: /visits?key=${visitsKey()}`);
 });
